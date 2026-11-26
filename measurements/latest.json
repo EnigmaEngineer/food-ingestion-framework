@@ -1,0 +1,224 @@
+{
+ "batch_checks": {
+  "clean_batch": {
+   "by_kind": {},
+   "findings": 0,
+   "rows_flagged": 0,
+   "rows_total": 84,
+   "verdict": "pass"
+  },
+  "renamed_column_batch": {
+   "by_kind": {
+    "missing_required": 84,
+    "unexpected_column": 84
+   },
+   "findings": 168,
+   "rows_flagged": 84,
+   "rows_total": 84,
+   "verdict": "break"
+  },
+  "resent_lines_batch": {
+   "by_kind": {
+    "duplicate_key": 26
+   },
+   "findings": 26,
+   "rows_flagged": 26,
+   "rows_total": 110,
+   "verdict": "break"
+  }
+ },
+ "contract_rules": {
+  "per_rule": [
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "every_column_declares_a_known_type"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_numeric_column_declares_a_plausible_range"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_numeric_column_declares_a_unit"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_primary_key_column_is_declared"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_required_column_is_declared"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "every_top_level_key_is_present"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "no_column_name_is_declared_twice"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "the_connector_is_one_this_framework_runs"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "the_target_names_a_schema_and_a_table"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "the_watermark_column_is_declared_and_orderable"
+   }
+  ],
+  "rules": 10,
+  "rules_reading_two_collections": 5,
+  "rules_with_full_collection_coverage": 10
+ },
+ "contracts": {
+  "contracts": 4,
+  "per_contract": [
+   {
+    "columns": 5,
+    "connector": "data_factory_sql_server",
+    "findings": 0,
+    "numeric_columns": 1,
+    "source_id": "inventory_counts"
+   },
+   {
+    "columns": 5,
+    "connector": "logic_app_sftp",
+    "findings": 0,
+    "numeric_columns": 2,
+    "source_id": "pos_sales"
+   },
+   {
+    "columns": 9,
+    "connector": "logic_app_mailbox",
+    "findings": 0,
+    "numeric_columns": 3,
+    "source_id": "supplier_invoices"
+   },
+   {
+    "columns": 10,
+    "connector": "http_public",
+    "findings": 0,
+    "numeric_columns": 0,
+    "source_id": "usda_market_reports"
+   }
+  ],
+  "total_findings": 0
+ },
+ "control_table": {
+  "loads_audited": 2,
+  "reconciliation_variance": [
+   0.0,
+   163771.95
+  ],
+  "sources_registered": 4,
+  "watermark_after_a_breaking_load": "2026-10-14T06:30:00",
+  "watermark_after_a_passing_load": "2026-10-14T06:30:00",
+  "watermark_survives_reregistration": true
+ },
+ "generators": {
+  "inventory_count_rows": 60,
+  "inventory_count_sha256": "78058f76ae3a8400c48066e9cd43564a94ba7ad63f89bfdf6c4ec2fa73bcd4a6",
+  "pos_sales_rows": 210,
+  "pos_sales_sha256": "731f81365077d6d6edec0b7d6fd4b7d38192be1f71176d7c9405525b92085eee",
+  "recipe_lines": 6,
+  "stream_is_unchanged_at_rate_zero": true,
+  "supplier_invoice_rows": 84,
+  "supplier_invoice_sha256": "3360afcb1acdee6e9a8980334f5ed6967d1817b11d5db9bf7037af9da6f525fa"
+ },
+ "measured": [
+  "contracts",
+  "contract_rules",
+  "planted_defects",
+  "generators",
+  "batch_checks",
+  "unit_drift",
+  "usda_catalogue",
+  "control_table"
+ ],
+ "measured_on": "2026-11-26",
+ "planted_defects": {
+  "defects_that_trip_a_second_rule": 8,
+  "expected_detail_found": 56,
+  "pairs": 60,
+  "planted": 56,
+  "refused": 56,
+  "unplantable": [
+   {
+    "defect": "numeric_column_loses_its_unit",
+    "rule": "every_numeric_column_declares_a_unit",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "numeric_column_declares_a_unit_nobody_reads",
+    "rule": "every_numeric_column_declares_a_unit",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "numeric_column_loses_its_range",
+    "rule": "every_numeric_column_declares_a_plausible_range",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "numeric_column_range_is_inverted",
+    "rule": "every_numeric_column_declares_a_plausible_range",
+    "source_id": "usda_market_reports"
+   }
+  ]
+ },
+ "unit_drift": {
+  "arms": [
+   {
+    "arm": "pounds_to_kilograms",
+    "control_total": 4952.380463,
+    "control_total_ratio": 0.453592,
+    "factor": 0.453592,
+    "rows": 84,
+    "rows_caught_by_range": 0,
+    "share_caught": 0.0,
+    "type_mismatches": 0
+   },
+   {
+    "arm": "pounds_to_ounces",
+    "control_total": 174690.08,
+    "control_total_ratio": 16.0,
+    "factor": 16.0,
+    "rows": 84,
+    "rows_caught_by_range": 46,
+    "share_caught": 0.5476,
+    "type_mismatches": 0
+   }
+  ],
+  "baseline_control_total": 10918.13,
+  "baseline_out_of_range": 0,
+  "baseline_rows": 84
+ },
+ "usda_catalogue": {
+  "capture_rows": 660,
+  "corrections": 53,
+  "declared_rows": 660,
+  "distinct_ids": 660,
+  "distinct_title_and_period": 660,
+  "distinct_titles": 660,
+  "duplicate_publish_stamps": 0,
+  "endpoints_probed": 3,
+  "periods_carrying_more_than_one_publish": 0,
+  "price_rows_status": 403,
+  "public_endpoints_documented": 5,
+  "rows_new_from_an_empty_watermark": 660,
+  "rows_new_since_the_high_watermark": 0
+ }
+}
