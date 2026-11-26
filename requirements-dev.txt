@@ -1,0 +1,3 @@
+# The checks need pytest and nothing in ingest/ or scripts/ does. Kept separate so a
+# clone that only wants to run the loader installs one wheel.
+pytest==8.3.4
