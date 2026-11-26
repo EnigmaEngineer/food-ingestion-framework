@@ -1,0 +1,4 @@
+# PyYAML reads the per source contracts. Everything else is standard library on
+# purpose, because a framework whose point is that onboarding is configuration should
+# not need a wheel to read its own configuration.
+PyYAML==6.0.3

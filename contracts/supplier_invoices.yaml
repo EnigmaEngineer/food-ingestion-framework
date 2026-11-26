@@ -1,0 +1,38 @@
+# Supplier invoices arrive as attachments in a shared mailbox. The quantity unit is the
+# field this whole framework exists to watch, because a supplier moving from pounds to
+# kilograms passes every type check in the file.
+source_id: supplier_invoices
+connector: logic_app_mailbox
+schedule: "15 * * * *"
+watermark_column: invoiced_at
+target:
+  schema: raw
+  table: supplier_invoices
+primary_key: [invoice_no, invoice_line]
+required: [invoice_no, invoice_line, invoiced_at, supplier_id, item_code, quantity, quantity_unit]
+columns:
+  - name: invoice_no
+    type: string
+  - name: invoice_line
+    type: identifier
+  - name: invoiced_at
+    type: timestamp
+  - name: supplier_id
+    type: string
+  - name: item_code
+    type: string
+  - name: quantity
+    type: number
+    unit: lb
+    unit_note: the distributor buys dry goods by the pound
+    range: [0, 2000]
+  - name: quantity_unit
+    type: string
+  - name: unit_price
+    type: number
+    unit: usd
+    range: [0, 500]
+  - name: extended_cost
+    type: number
+    unit: usd
+    range: [0, 100000]

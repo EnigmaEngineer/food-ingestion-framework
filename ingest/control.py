@@ -1,0 +1,170 @@
+"""The control table, in sqlite because the point is the shape rather than the engine.
+
+Three tables and the split between them is the design decision worth defending.
+
+sources is declarative. It is written from the YAML contracts and a review of the YAML
+is a review of the pipeline, which is the whole claim this framework makes. Re-reading
+the contracts has to be safe to run at any time, so registering a source that already
+exists updates its row.
+
+watermarks and load_audit are operational. They are what the last run left behind and
+nothing in a contract may reset them. A re-registration that cleared a watermark would
+turn a configuration review into a full reload of the source, which is the kind of
+surprise that makes people stop trusting configuration.
+
+In Snowflake this is a table in a control schema. The columns are the same.
+"""
+
+import sqlite3
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources (
+    source_id        TEXT PRIMARY KEY,
+    connector        TEXT NOT NULL,
+    schedule         TEXT NOT NULL,
+    watermark_column TEXT NOT NULL,
+    target_schema    TEXT NOT NULL,
+    target_table     TEXT NOT NULL,
+    contract_path    TEXT NOT NULL,
+    enabled          INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS watermarks (
+    source_id      TEXT PRIMARY KEY REFERENCES sources(source_id),
+    last_watermark TEXT,
+    last_load_id   INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS load_audit (
+    load_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id         TEXT NOT NULL REFERENCES sources(source_id),
+    rows_read         INTEGER NOT NULL,
+    rows_loaded       INTEGER NOT NULL,
+    rows_quarantined  INTEGER NOT NULL,
+    control_column    TEXT,
+    control_source    REAL,
+    control_target    REAL,
+    verdict           TEXT NOT NULL,
+    high_watermark    TEXT
+);
+"""
+
+CONNECT_KINDS = ("logic_app", "data_factory", "http_public")
+
+
+def open_control(path=":memory:"):
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def register_source(conn, doc, contract_path):
+    """Write one contract into sources, leaving any watermark alone."""
+    row = (
+        doc["source_id"],
+        doc["connector"],
+        doc["schedule"],
+        doc["watermark_column"],
+        doc["target"]["schema"],
+        doc["target"]["table"],
+        str(contract_path),
+        1 if doc.get("enabled", True) else 0,
+    )
+    conn.execute(
+        "INSERT INTO sources (source_id, connector, schedule, watermark_column,"
+        " target_schema, target_table, contract_path, enabled)"
+        " VALUES (?,?,?,?,?,?,?,?)"
+        " ON CONFLICT(source_id) DO UPDATE SET"
+        " connector=excluded.connector, schedule=excluded.schedule,"
+        " watermark_column=excluded.watermark_column,"
+        " target_schema=excluded.target_schema, target_table=excluded.target_table,"
+        " contract_path=excluded.contract_path, enabled=excluded.enabled",
+        row,
+    )
+    conn.execute(
+        "INSERT INTO watermarks (source_id, last_watermark, last_load_id)"
+        " VALUES (?, NULL, NULL) ON CONFLICT(source_id) DO NOTHING",
+        (doc["source_id"],),
+    )
+    conn.commit()
+    return doc["source_id"]
+
+
+def list_sources(conn, enabled_only=False):
+    sql = "SELECT * FROM sources"
+    if enabled_only:
+        sql += " WHERE enabled = 1"
+    return [dict(r) for r in conn.execute(sql + " ORDER BY source_id")]
+
+
+def get_watermark(conn, source_id):
+    row = conn.execute(
+        "SELECT last_watermark FROM watermarks WHERE source_id = ?", (source_id,)
+    ).fetchone()
+    return None if row is None else row["last_watermark"]
+
+
+def record_load(conn, source_id, counts, control=None, high_watermark=None):
+    """Append a load to the audit and advance the watermark if the load passed.
+
+    A broken load does not advance anything. That is deliberate and it means a source
+    whose contract keeps breaking will re-read the same window until somebody looks,
+    which is the behaviour you want from a framework that quarantines.
+    """
+    control = control or {}
+    cur = conn.execute(
+        "INSERT INTO load_audit (source_id, rows_read, rows_loaded, rows_quarantined,"
+        " control_column, control_source, control_target, verdict, high_watermark)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            source_id,
+            counts["rows_total"],
+            counts["rows_total"] - counts["rows_flagged"],
+            counts["rows_flagged"],
+            control.get("column"),
+            control.get("source"),
+            control.get("target"),
+            counts["verdict"],
+            high_watermark,
+        ),
+    )
+    load_id = cur.lastrowid
+    if counts["verdict"] == "pass" and high_watermark is not None:
+        conn.execute(
+            "UPDATE watermarks SET last_watermark = ?, last_load_id = ?"
+            " WHERE source_id = ?",
+            (high_watermark, load_id, source_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE watermarks SET last_load_id = ? WHERE source_id = ?",
+            (load_id, source_id),
+        )
+    conn.commit()
+    return load_id
+
+
+def reconciliation_variance(conn, source_id):
+    """Signed difference between the source and target control totals per load.
+
+    Returned per load rather than summed, because two loads out by equal and opposite
+    amounts are two problems and a sum of zero would report none.
+    """
+    rows = conn.execute(
+        "SELECT load_id, control_source, control_target FROM load_audit"
+        " WHERE source_id = ? ORDER BY load_id",
+        (source_id,),
+    )
+    out = []
+    for r in rows:
+        if r["control_source"] is None or r["control_target"] is None:
+            out.append({"load_id": r["load_id"], "variance": None})
+        else:
+            out.append(
+                {
+                    "load_id": r["load_id"],
+                    "variance": round(r["control_target"] - r["control_source"], 6),
+                }
+            )
+    return out

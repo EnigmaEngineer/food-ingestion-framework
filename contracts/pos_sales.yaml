@@ -1,0 +1,30 @@
+# Point of sale exports from customer restaurants. Each store drops a file and a Logic
+# App picks it up on arrival, so the schedule below is the poll that catches a store
+# whose drop never fired.
+source_id: pos_sales
+connector: logic_app_sftp
+schedule: "0 */4 * * *"
+watermark_column: sold_at
+target:
+  schema: raw
+  table: pos_sales
+primary_key: [store_id, sold_at, menu_item_id]
+required: [store_id, sold_at, menu_item_id, quantity_sold, net_sales]
+columns:
+  - name: store_id
+    type: string
+  - name: sold_at
+    type: timestamp
+  - name: menu_item_id
+    type: string
+  - name: quantity_sold
+    type: integer
+    unit: each
+    # A single store selling more than 400 servings of one menu item in a day has
+    # either had a very good day or sent a weekly file under a daily name.
+    unit_note: servings sold
+    range: [0, 400]
+  - name: net_sales
+    type: number
+    unit: usd
+    range: [0, 20000]

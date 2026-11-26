@@ -1,0 +1,25 @@
+# Weekly physical counts, pulled in bulk out of the on premises ERP through a self
+# hosted integration runtime. Data Factory rather than a Logic App because this is a
+# whole table and not an event.
+source_id: inventory_counts
+connector: data_factory_sql_server
+schedule: "0 5 * * 1"
+watermark_column: counted_at
+target:
+  schema: raw
+  table: inventory_counts
+primary_key: [store_id, counted_at, item_code]
+required: [store_id, counted_at, item_code, counted_quantity, quantity_unit]
+columns:
+  - name: store_id
+    type: string
+  - name: counted_at
+    type: timestamp
+  - name: item_code
+    type: string
+  - name: counted_quantity
+    type: number
+    unit: lb
+    range: [0, 1500]
+  - name: quantity_unit
+    type: string

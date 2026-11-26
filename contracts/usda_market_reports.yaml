@@ -1,0 +1,33 @@
+# The one real source. The public half of the USDA Market News service lists reports and
+# carries no prices, so what lands here is a catalogue and the watermark is the publish
+# stamp the service puts on each report.
+source_id: usda_market_reports
+connector: http_public
+schedule: "30 */2 * * *"
+watermark_column: publishedDateMilliseconds
+target:
+  schema: raw
+  table: usda_market_reports
+primary_key: [id]
+required: [id, reportTitle, publishedDateMilliseconds, reportBeginDate, reportEndDate]
+columns:
+  - name: id
+    type: identifier
+  - name: fileName
+    type: string
+  - name: fileExtension
+    type: string
+  - name: publishedDate
+    type: string
+  - name: publishedDateMilliseconds
+    type: epoch_ms
+  - name: reportBeginDate
+    type: date
+  - name: reportEndDate
+    type: date
+  - name: reportTitle
+    type: string
+  - name: correction
+    type: boolean
+  - name: final
+    type: boolean
