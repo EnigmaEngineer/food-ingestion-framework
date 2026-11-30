@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ingest import config, usda  # noqa: E402
+from ingest import config, doc_dates, usda  # noqa: E402
 
 WINDOWS = (None, 1, 2, 7, 30)
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,7 +67,10 @@ def probe_price_rows(opener=None):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--capture-window", type=int, default=7)
-    ap.add_argument("--measured-on", required=True, help="the date this capture was taken")
+    # Not required and not the authority. The capture states its own date and this
+    # argument is a cross check on it, so a run that types the wrong day is refused
+    # rather than publishing a capture attributed to a date the service never said.
+    ap.add_argument("--measured-on", help="optional cross check on the capture's own date")
     ap.add_argument("--no-write", action="store_true")
     args = ap.parse_args(argv)
 
@@ -78,8 +81,14 @@ def main(argv=None):
     payload = usda.fetch(capture_url)
     rows = usda.parse_catalogue(payload)
 
+    captured_on = doc_dates.capture_date(payload)
+    complaint = doc_dates.cross_check(captured_on, args.measured_on)
+    if complaint is not None:
+        print(complaint, file=sys.stderr)
+        return 1
+
     manifest = {
-        "captured_on": args.measured_on,
+        "captured_on": captured_on,
         "reproducible": False,
         "why_not_reproducible": (
             "the service publishes new reports every day, so these counts are a"
