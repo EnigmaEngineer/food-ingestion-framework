@@ -145,6 +145,14 @@ def record_load(conn, source_id, counts, control=None, high_watermark=None):
     return load_id
 
 
+def load_audit_rows(conn, source_id):
+    """Every audited load for a source, oldest first."""
+    rows = conn.execute(
+        "SELECT * FROM load_audit WHERE source_id = ? ORDER BY load_id", (source_id,)
+    )
+    return [dict(r) for r in rows]
+
+
 def reconciliation_variance(conn, source_id):
     """Signed difference between the source and target control totals per load.
 
