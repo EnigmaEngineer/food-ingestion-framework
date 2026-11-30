@@ -1,0 +1,172 @@
+"""Compare the whole printed block against the manifest, line for line.
+
+The checks that graded this script's printing used to grep two numbers out of standard
+output. A mutation sweep then left most of its survivors inside the printing function,
+because a format string, a field choice or a boolean could all be changed without moving
+either of the two numbers anybody looked at.
+
+The format strings below are written out a second time on purpose. That duplication is
+the mechanism. An edit to a width, a label or a field name in the script now disagrees
+with the copy here and the check fails. It is the one place in this repository where
+saying the same thing twice is the point rather than a smell.
+
+Nothing here reads the committed manifest. The script is run into a temporary path and
+the block it printed is compared against the manifest that same run wrote.
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def run(root, out):
+    proc = subprocess.run(
+        [sys.executable, str(root / "scripts" / "measure.py"), "--out", str(out)],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(Path(out).read_text(encoding="utf-8")), proc.stdout
+
+
+def expected(m):
+    c, d, r = m["contracts"], m["planted_defects"], m["contract_rules"]
+    g, u, ct = m["generators"], m["usda_catalogue"], m["control_table"]
+    il, ws, az = m["incremental_load"], m["watermark_source"], m["azure_configuration"]
+    dd = m["document_dates"]
+
+    out = []
+    out.append("contracts %d columns %d findings %d" % (
+        c["contracts"], c["total_columns"], c["total_findings"]))
+    out.append("rules %d of which %d read two collections, %d fully covered" % (
+        r["rules"], r["rules_reading_two_collections"],
+        r["rules_with_full_collection_coverage"]))
+    out.append("planted defects %d of %d pairs, %d refused, %d with the expected detail" % (
+        d["planted"], d["pairs"], d["refused"], d["expected_detail_found"]))
+    out.append("generated rows sales %d invoices %d counts %d recipe %d" % (
+        g["pos_sales_rows"], g["supplier_invoice_rows"], g["inventory_count_rows"],
+        g["recipe_lines"]))
+    out.append("unit drift arms")
+    out.append("  arm                  factor     rows  caught  share   control total ratio")
+    for a in m["unit_drift"]["arms"]:
+        out.append("  %-20s %7s %7s %7s %7s %21s" % (
+            a["arm"], a["factor"], a["rows"], a["rows_caught_by_range"],
+            a["share_caught"], a["control_total_ratio"]))
+
+    out.append("incremental load, %d rows in the source, tolerance %s" % (
+        il["source_rows"], il["tolerance"]))
+    out.append(
+        "  arm                        arrived  landed  rowvar     on arrival  after quarantine")
+    for a in il["arms"]:
+        out.append("  %-26s %7s %7s %6s %14s %17s" % (
+            a["arm"], a["rows_arrived"], a["rows_landed"], a["row_count_variance"],
+            a["variance_on_arrival"], a["variance_after_quarantine"]))
+    pair = il["closest_quantity_pair"]
+    out.append("  closest quantity pair rows %d and %d, gap %s" % (
+        pair["lost_index"], pair["duplicated_index"], pair["gap"]))
+    out.append("  source and loader totals agree exactly %s" % (
+        il["source_and_loader_totals_agree_exactly"],))
+    for label, row in sorted(il["late_arrival_race"].items()):
+        out.append("  a row arriving mid load %-18s %-6s rowvar %3s variance %s" % (
+            label, row["verdict"], row["row_count_variance"], row["variance_on_arrival"]))
+
+    out.append("watermark source over %d runs per setting" % ws["runs_per_setting"])
+    out.append("  source             watermark   gate   ever landed  lost for good")
+    for row in ws["results"]:
+        if "watermark_from" not in row:
+            out.append("  %-18s rows %d distinct stamps %d at the newest %d" % (
+                row["source_id"], row["rows"], row["distinct_watermark_values"],
+                row["rows_at_the_newest_watermark"]))
+        else:
+            out.append("  %-18s %-11s %-6s %11s %14s" % (
+                row["source_id"], row["watermark_from"], str(row["reconciliation_gate"]),
+                row["rows_ever_landed"], row["rows_lost_for_good"]))
+
+    out.append(
+        "catalogue rows %d titles %d periods with a second publish %d corrections %d" % (
+            u["capture_rows"], u["distinct_titles"],
+            u["periods_carrying_more_than_one_publish"], u["corrections"]))
+    out.append("price rows status %s" % (u["price_rows_status"],))
+    out.append("control table sources %d loads %d variance %s" % (
+        ct["sources_registered"], ct["loads_audited"], ct["reconciliation_variance"]))
+    out.append("azure configuration %d files %d blocks %d activities, %d findings" % (
+        az["tf_files"], az["blocks"], az["pipeline_activities"],
+        az["findings_on_the_committed_configuration"]))
+    out.append("azure rules %d of which %d read two collections, %d fully covered" % (
+        az["rules"], az["rules_reading_two_collections"],
+        az["rules_with_full_collection_coverage"]))
+    out.append("azure defects %d planted %d refused %d naming the reason, %d trip a second rule" % (
+        az["defects"], az["defects_refused"], az["defects_naming_the_expected_reason"],
+        az["defects_that_trip_a_second_rule"]))
+    out.append("capture date %s held in %d places, %d disagree, %d of %d moves refused" % (
+        dd["capture_date"], dd["copies"], dd["disagreements_on_the_committed_files"],
+        dd["arms_refused"], dd["arms"]))
+    return out
+
+
+def test_the_printed_block_is_the_manifest_line_for_line(root, tmp_path):
+    manifest, stdout = run(root, tmp_path / "m.json")
+    printed = [l for l in stdout.splitlines() if not l.startswith("wrote ")]
+    assert printed == expected(manifest)
+
+
+def test_every_printed_number_appears_in_the_manifest(root, tmp_path):
+    """A format string that invents a figure is caught here rather than by eye.
+
+    Each printed token that parses as a number has to be a value the manifest holds
+    somewhere. A width or a label can still be wrong and the previous check catches
+    that. This one refuses a number with no source at all.
+    """
+    import re
+
+    manifest, stdout = run(root, tmp_path / "m.json")
+    values = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+        elif isinstance(node, bool):
+            values.add(str(node))
+        elif isinstance(node, (int, float)):
+            values.add(repr(node))
+            values.add(str(node))
+        elif isinstance(node, str):
+            values.add(node)
+
+    walk(manifest)
+    # A date in a printed line is one manifest value and this scan would read it as
+    # three, because it splits on the hyphen and takes the month for a negative integer.
+    # So a date the manifest holds is removed from the line before the scan rather than
+    # added to the allowed set, which would also excuse a wrong month.
+    dates = sorted((v for v in values if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v))), key=len)
+    # The header rows are labels and the widths carry no figures.
+    unsourced = []
+    for line in stdout.splitlines():
+        if line.startswith("wrote ") or "arm  " in line or "watermark   gate" in line:
+            continue
+        for known in dates:
+            line = line.replace(known, "")
+        for token in re.findall(r"-?\d+\.\d+|-?\d+", line):
+            if token not in values and token.lstrip("-") not in values:
+                unsourced.append((token, line.strip()))
+    assert not unsourced, unsourced
+
+
+def test_the_report_is_a_function_the_suite_can_call_without_printing(root, tmp_path):
+    """report_lines returns the block so a check does not have to capture a stream."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("measure_for_report", root / "scripts" / "measure.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    manifest, stdout = run(root, tmp_path / "m.json")
+    assert mod.report_lines(manifest) == [
+        l for l in stdout.splitlines() if not l.startswith("wrote ")
+    ]

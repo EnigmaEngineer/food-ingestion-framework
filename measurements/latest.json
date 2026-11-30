@@ -1,4 +1,84 @@
 {
+ "azure_configuration": {
+  "blocks": 27,
+  "defects": 13,
+  "defects_naming_the_expected_reason": 13,
+  "defects_planted": 13,
+  "defects_refused": 13,
+  "defects_that_trip_a_second_rule": 1,
+  "findings_on_the_committed_configuration": 0,
+  "per_rule": [
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_runtime_authorization_key_is_published"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_secret_value_sits_in_the_configuration"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_source_linked_service_names_no_runtime"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_trigger_is_active_with_no_runtime_declared"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_trust_variable_carries_a_default"
+   },
+   {
+    "covered": 2,
+    "defects": 3,
+    "details": 3,
+    "read": 2,
+    "rule": "the_pipeline_copies_without_reconciling"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_sql_linked_service_holds_a_connection_string"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_storage_account_permits_a_shared_key"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_vault_can_be_purged"
+   }
+  ],
+  "pipeline_activities": 3,
+  "rules": 9,
+  "rules_reading_two_collections": 3,
+  "rules_whose_defects_all_fail_differently": 9,
+  "rules_with_full_collection_coverage": 9,
+  "tf_files": 5
+ },
  "batch_checks": {
   "clean_batch": {
    "by_kind": {},
@@ -116,6 +196,7 @@
     "source_id": "usda_market_reports"
    }
   ],
+  "total_columns": 29,
   "total_findings": 0
  },
  "control_table": {
@@ -129,6 +210,33 @@
   "watermark_after_a_passing_load": "2026-10-14T06:30:00",
   "watermark_survives_reregistration": true
  },
+ "document_dates": {
+  "arms": 3,
+  "arms_naming_the_expected_reason": 3,
+  "arms_planted": 3,
+  "arms_refused": 3,
+  "authority": "fixtures/usda-published-7.json",
+  "capture_date": "2026-11-26",
+  "copies": 3,
+  "disagreements_on_the_committed_files": 0,
+  "per_arm": [
+   {
+    "collection": "the probe manifest",
+    "findings": 1,
+    "refused": true
+   },
+   {
+    "collection": "the README prose",
+    "findings": 1,
+    "refused": true
+   },
+   {
+    "collection": "the capture",
+    "findings": 2,
+    "refused": true
+   }
+  ]
+ },
  "generators": {
   "inventory_count_rows": 60,
   "inventory_count_sha256": "78058f76ae3a8400c48066e9cd43564a94ba7ad63f89bfdf6c4ec2fa73bcd4a6",
@@ -139,6 +247,94 @@
   "supplier_invoice_rows": 84,
   "supplier_invoice_sha256": "3360afcb1acdee6e9a8980334f5ed6967d1817b11d5db9bf7037af9da6f525fa"
  },
+ "incremental_load": {
+  "arms": [
+   {
+    "arm": "clean",
+    "findings_by_kind": {},
+    "row_count_variance": 0,
+    "rows_arrived": 84,
+    "rows_in_source_window": 84,
+    "rows_landed": 84,
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass",
+    "watermark_advanced": true
+   },
+   {
+    "arm": "lost_one_row",
+    "findings_by_kind": {},
+    "row_count_variance": -1,
+    "rows_arrived": 83,
+    "rows_in_source_window": 84,
+    "rows_landed": 83,
+    "variance_after_quarantine": -176.2,
+    "variance_on_arrival": -176.2,
+    "verdict": "break",
+    "watermark_advanced": false
+   },
+   {
+    "arm": "duplicated_one_row",
+    "findings_by_kind": {
+     "duplicate_key": 1
+    },
+    "row_count_variance": 1,
+    "rows_arrived": 85,
+    "rows_in_source_window": 84,
+    "rows_landed": 84,
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 176.2,
+    "verdict": "break",
+    "watermark_advanced": false
+   },
+   {
+    "arm": "substituted_one_row",
+    "findings_by_kind": {
+     "duplicate_key": 1
+    },
+    "row_count_variance": 0,
+    "rows_arrived": 84,
+    "rows_in_source_window": 84,
+    "rows_landed": 83,
+    "variance_after_quarantine": -171.19,
+    "variance_on_arrival": 0.11,
+    "verdict": "break",
+    "watermark_advanced": false
+   },
+   {
+    "arm": "unit_switch_to_kilograms",
+    "findings_by_kind": {},
+    "row_count_variance": 0,
+    "rows_arrived": 84,
+    "rows_in_source_window": 84,
+    "rows_landed": 84,
+    "variance_after_quarantine": -5965.749537,
+    "variance_on_arrival": -5965.749537,
+    "verdict": "break",
+    "watermark_advanced": false
+   }
+  ],
+  "closest_quantity_pair": {
+   "duplicated_index": 50,
+   "gap": 0.11,
+   "lost_index": 35
+  },
+  "late_arrival_race": {
+   "with_a_ceiling": {
+    "row_count_variance": 0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   "without_a_ceiling": {
+    "row_count_variance": -1,
+    "variance_on_arrival": -223.47,
+    "verdict": "break"
+   }
+  },
+  "source_and_loader_totals_agree_exactly": true,
+  "source_rows": 84,
+  "tolerance": 0.005
+ },
  "measured": [
   "contracts",
   "contract_rules",
@@ -147,9 +343,13 @@
   "batch_checks",
   "unit_drift",
   "usda_catalogue",
-  "control_table"
+  "control_table",
+  "incremental_load",
+  "watermark_source",
+  "azure_configuration",
+  "document_dates"
  ],
- "measured_on": "2026-11-26",
+ "measured_on": "2026-11-30",
  "planted_defects": {
   "defects_that_trip_a_second_rule": 8,
   "expected_detail_found": 56,
@@ -220,5 +420,110 @@
   "public_endpoints_documented": 5,
   "rows_new_from_an_empty_watermark": 660,
   "rows_new_since_the_high_watermark": 0
+ },
+ "watermark_source": {
+  "results": [
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 83,
+    "rows_lost_for_good": 1,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 84,
+    "rows_lost_for_good": 0,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "break",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 83,
+    "rows_lost_for_good": 1,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 84,
+    "rows_lost_for_good": 0,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "break",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "distinct_watermark_values": 14,
+    "rows": 84,
+    "rows_at_the_newest_watermark": 6,
+    "source_id": "supplier_invoices"
+   },
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 209,
+    "rows_lost_for_good": 1,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 210,
+    "rows_lost_for_good": 0,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "break",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 210,
+    "rows_lost_for_good": 0,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 210,
+    "rows_lost_for_good": 0,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "distinct_watermark_values": 174,
+    "rows": 210,
+    "rows_at_the_newest_watermark": 1,
+    "source_id": "pos_sales"
+   }
+  ],
+  "runs_per_setting": 2
  }
 }

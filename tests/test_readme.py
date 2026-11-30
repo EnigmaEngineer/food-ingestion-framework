@@ -154,3 +154,165 @@ def test_the_readme_has_a_limitations_section_with_more_than_one_bullet(root):
     body = readme(root).split("## Known limitations", 1)[1]
     bullets = [line for line in body.splitlines() if line.startswith("- ")]
     assert len(bullets) >= 4
+
+
+LOAD_ARM_LINE = re.compile(
+    r"^\s{2}(?P<arm>\w+)\s+(?P<arrived>\d+)\s+(?P<landed>\d+)\s+(?P<rowvar>-?\d+)\s+"
+    r"(?P<arrival>-?[\d.]+)\s+(?P<quarantine>-?[\d.]+)\s*$"
+)
+WATERMARK_LINE = re.compile(
+    r"^\s{2}(?P<source>\w+)\s+(?P<watermark>extract|delivered)\s+(?P<gate>True|False)\s+"
+    r"(?P<ever>\d+)\s+(?P<lost>\d+)\s*$"
+)
+STAMP_LINE = re.compile(
+    r"^\s{2}(?P<source>\w+)\s+rows (?P<rows>\d+) distinct stamps (?P<distinct>\d+)"
+    r" at the newest (?P<newest>\d+)\s*$"
+)
+
+
+def test_the_load_fence_is_the_arms_the_manifest_holds(root, manifest):
+    arms = {a["arm"]: a for a in manifest["incremental_load"]["arms"]}
+    found = {}
+    for line in readme(root).splitlines():
+        m = LOAD_ARM_LINE.match(line)
+        if m and m.group("arm") in arms:
+            found[m.group("arm")] = m
+    assert set(found) == set(arms)
+    for name, m in found.items():
+        arm = arms[name]
+        assert int(m.group("arrived")) == arm["rows_arrived"]
+        assert int(m.group("landed")) == arm["rows_landed"]
+        assert int(m.group("rowvar")) == arm["row_count_variance"]
+        assert float(m.group("arrival")) == arm["variance_on_arrival"]
+        assert float(m.group("quarantine")) == arm["variance_after_quarantine"]
+
+
+def test_the_watermark_fence_is_every_setting_the_manifest_holds(root, manifest):
+    rows = {
+        (r["source_id"], r["watermark_from"], r["reconciliation_gate"]): r
+        for r in manifest["watermark_source"]["results"]
+        if "watermark_from" in r
+    }
+    found = {}
+    for line in readme(root).splitlines():
+        m = WATERMARK_LINE.match(line)
+        if m:
+            key = (m.group("source"), m.group("watermark"), m.group("gate") == "True")
+            found[key] = m
+    assert set(found) == set(rows)
+    for key, m in found.items():
+        assert int(m.group("ever")) == rows[key]["rows_ever_landed"]
+        assert int(m.group("lost")) == rows[key]["rows_lost_for_good"]
+
+
+def test_the_stamp_cardinality_lines_are_the_manifest(root, manifest):
+    shape = {
+        r["source_id"]: r
+        for r in manifest["watermark_source"]["results"]
+        if "watermark_from" not in r
+    }
+    found = {}
+    for line in readme(root).splitlines():
+        m = STAMP_LINE.match(line)
+        if m and m.group("source") in shape:
+            found[m.group("source")] = m
+    assert set(found) == set(shape)
+    for name, m in found.items():
+        assert int(m.group("rows")) == shape[name]["rows"]
+        assert int(m.group("distinct")) == shape[name]["distinct_watermark_values"]
+        assert int(m.group("newest")) == shape[name]["rows_at_the_newest_watermark"]
+
+
+def test_the_substitution_claim_in_prose_is_the_measured_gap(root, manifest):
+    """The two numbers that carry the day's argument are written out in a sentence.
+
+    A figure in prose is the one a gate cannot see, which is why it has its own check.
+    """
+    text = readme(root)
+    gap = manifest["incremental_load"]["closest_quantity_pair"]["gap"]
+    arms = {a["arm"]: a for a in manifest["incremental_load"]["arms"]}
+    assert "sum moves by {} against a total of".format(gap) in text
+    assert arms["substituted_one_row"]["variance_on_arrival"] == gap
+    baseline = manifest["unit_drift"]["baseline_control_total"]
+    assert "{:,}".format(baseline) in text
+
+
+def test_the_azure_fence_is_the_azure_section_of_the_manifest(root, manifest):
+    az = manifest["azure_configuration"]
+    text = readme(root)
+    assert "azure configuration {} files {} blocks {} activities, {} findings".format(
+        az["tf_files"], az["blocks"], az["pipeline_activities"],
+        az["findings_on_the_committed_configuration"]
+    ) in text
+    assert "azure rules {} of which {} read two collections, {} fully covered".format(
+        az["rules"], az["rules_reading_two_collections"],
+        az["rules_with_full_collection_coverage"]
+    ) in text
+    assert "azure defects {} planted {} refused {} naming the reason, {} trip a second rule".format(
+        az["defects"], az["defects_refused"], az["defects_naming_the_expected_reason"],
+        az["defects_that_trip_a_second_rule"]
+    ) in text
+
+
+def test_the_rule_count_in_prose_matches_the_manifest(root, manifest):
+    """Spelled out numbers in prose, which no fence gate can reach.
+
+    Matched against the lower cased document because one of these phrases opens a
+    sentence. Lower casing is the smaller compromise. The alternative is writing the
+    prose around the gate, which is how a document ends up reading like a test fixture.
+    """
+    az = manifest["azure_configuration"]
+    text = readme(root).lower()
+    assert "so {} rules read the files as text".format(_spelled(az["rules"])) in text
+    assert "{} rules read two collections".format(_spelled(az["rules_reading_two_collections"])) in text
+
+
+def _spelled(n):
+    words = {
+        1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+        6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
+    }
+    return words[n]
+
+
+def test_the_tolerance_in_prose_is_the_loader_constant(root, manifest):
+    from ingest import loader
+
+    text = readme(root)
+    assert "tolerance is {} and it is not doing any work".format(loader.TOLERANCE) in text
+    assert manifest["incremental_load"]["tolerance"] == loader.TOLERANCE
+    assert manifest["incremental_load"]["source_and_loader_totals_agree_exactly"] is True
+
+
+def test_the_capture_date_in_the_prose_is_the_capture(root, capture):
+    from ingest import doc_dates
+
+    found = doc_dates.disagreements(readme(root), probe(root), capture)
+    assert found == [], found
+
+
+def test_every_planted_move_of_the_capture_date_is_refused(root, capture):
+    from ingest import doc_dates
+
+    rows = doc_dates.grade(readme(root), probe(root), capture)
+    assert len(rows) == len(doc_dates.DATE_DEFECTS)
+    for row in rows:
+        assert row["planted"], row
+        assert row["refused"], row
+        assert row["expected_detail_found"], row
+
+
+def test_the_derived_on_line_is_the_manifest(root, manifest):
+    text = readme(root)
+    match = re.search(r"derived on (\d{4}-\d{2}-\d{2}) by `scripts/measure\.py`", text)
+    assert match, "the README no longer says when its counts were derived"
+    assert match.group(1) == manifest["measured_on"]
+
+
+def test_the_date_fence_is_the_document_date_section(root, manifest):
+    dd = manifest["document_dates"]
+    line = "capture date {} held in {} places, {} disagree, {} of {} moves refused".format(
+        dd["capture_date"], dd["copies"], dd["disagreements_on_the_committed_files"],
+        dd["arms_refused"], dd["arms"],
+    )
+    assert line in readme(root)

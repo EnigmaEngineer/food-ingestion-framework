@@ -28,12 +28,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ingest import checks, contract, control, defects, generate, usda  # noqa: E402
+from ingest import (  # noqa: E402
+    checks,
+    contract,
+    control,
+    defects,
+    doc_dates,
+    generate,
+    infra_defects,
+    infra_rules,
+    loader,
+    source_db,
+    transport,
+    usda,
+)
 
-MEASURED_ON = "2026-11-26"
+MEASURED_ON = "2026-11-30"
 
 CONTRACT_DIR = ROOT / "contracts"
 CAPTURE = ROOT / "fixtures" / "usda-published-7.json"
+INFRA_DIR = ROOT / "infra"
+PIPELINE = INFRA_DIR / "pipelines" / "copy_sql_server_incremental.json"
+PROBE = ROOT / "measurements" / "usda-probe.json"
+README = ROOT / "README.md"
 
 KG_PER_LB = 2.2046226218487757
 OZ_PER_LB = 16.0
@@ -57,6 +74,9 @@ def contract_section():
     return docs, {
         "contracts": len(rows),
         "per_contract": rows,
+        # Published as its own field because the report used to add this up while
+        # printing, which put a figure on screen that the manifest did not hold.
+        "total_columns": sum(r["columns"] for r in rows),
         "total_findings": sum(r["findings"] for r in rows),
     }
 
@@ -77,21 +97,28 @@ def rule_section():
 
 
 def defect_section(docs):
-    planted = refused = detail = multi = 0
+    """Counted with comprehensions rather than with a conditional increment.
+
+    The earlier version added one or zero per row. Every row in the committed contracts
+    is refused, so the zero branch was never taken and a mutation changing it to one
+    passed every check. Counting what is true is the same arithmetic with nothing
+    unreachable in it.
+    """
+    rows = []
     unplantable = []
-    total = 0
     for source_id, doc in sorted(docs.items()):
         for row in defects.grade_defects(doc):
-            total += 1
+            rows.append(row)
             if not row["planted"]:
                 unplantable.append(
                     {"source_id": source_id, "rule": row["rule"], "defect": row["defect"]}
                 )
-                continue
-            planted += 1
-            refused += 1 if row["refused"] else 0
-            detail += 1 if row["expected_detail_found"] else 0
-            multi += 1 if row["also_tripped"] else 0
+    graded = [r for r in rows if r["planted"]]
+    planted = len(graded)
+    refused = sum(1 for r in graded if r["refused"])
+    detail = sum(1 for r in graded if r["expected_detail_found"])
+    multi = sum(1 for r in graded if r["also_tripped"])
+    total = len(rows)
     return {
         "pairs": total,
         "planted": planted,
@@ -173,6 +200,15 @@ def unit_drift_section(docs):
     }
 
 
+def periods_with_a_second_publish(periods):
+    """How many title and period pairs the capture holds more than once.
+
+    Its own function because the answer is zero on the committed capture, and a figure
+    that is zero is graded by nothing. A check can hand this a dictionary that is not.
+    """
+    return sum(1 for count in periods.values() if count > 1)
+
+
 def catalogue_section():
     """Derived from the committed capture, so it re-derives to the digit."""
     payload = json.loads(CAPTURE.read_text(encoding="utf-8"))
@@ -186,7 +222,7 @@ def catalogue_section():
         "distinct_ids": len({r["id"] for r in rows}),
         "distinct_titles": len({r["reportTitle"] for r in rows}),
         "distinct_title_and_period": len(periods),
-        "periods_carrying_more_than_one_publish": sum(1 for v in periods.values() if v > 1),
+        "periods_carrying_more_than_one_publish": periods_with_a_second_publish(periods),
         "corrections": len(usda.corrections(rows)),
         "duplicate_publish_stamps": len(stamps) - len(set(stamps)),
         "rows_new_since_the_high_watermark": len(usda.new_since(rows, wm)),
@@ -243,6 +279,230 @@ def control_section(docs):
     }
 
 
+def _seeded(doc, rows):
+    """A fresh source and a fresh control table, with one source registered."""
+    src = source_db.open_source(":memory:")
+    source_db.seed_table(src, doc["target"]["table"], rows)
+    ctl = control.open_control(":memory:")
+    control.register_source(ctl, doc, "contracts/{}.yaml".format(doc["source_id"]))
+    return src, ctl
+
+
+def incremental_load_section(docs):
+    """What a two sided reconciliation sees for each shape of transport damage.
+
+    The source counts and sums the window itself over its own table. The loader sums
+    what arrived and what survived grading. Those are three numbers from two stores and
+    the arms below are the only reason any of them is worth printing.
+
+    The substitution arm is the one to read. It drops one row and repeats another, so
+    the row count comes back exactly right and the sum moves by the gap between the two
+    quantities. The pair is chosen by searching for the closest pair in the batch, which
+    makes it the smallest variance a substitution can produce here.
+    """
+    doc = docs["supplier_invoices"]
+    rows = generate.supplier_invoices()
+    pair = transport.closest_pair(rows, "quantity")
+
+    arms = [
+        ("clean", None),
+        ("lost_one_row", lambda r: transport.lose_row(r, 7)),
+        ("duplicated_one_row", lambda r: transport.duplicate_row(r, 7)),
+        (
+            "substituted_one_row",
+            lambda r: transport.substitute_row(r, pair["lost_index"], pair["duplicated_index"]),
+        ),
+        (
+            "unit_switch_to_kilograms",
+            lambda r: checks.relabel_unit(r, "quantity", 1.0 / KG_PER_LB),
+        ),
+    ]
+
+    out = []
+    for label, damage in arms:
+        src, ctl = _seeded(doc, rows)
+        result = loader.load_once(src, ctl, doc, "quantity", damage=damage)
+        out.append(
+            {
+                "arm": label,
+                "rows_in_source_window": result["rows_in_source_window"],
+                "rows_arrived": result["rows_arrived"],
+                "rows_landed": result["rows_landed"],
+                "row_count_variance": result["row_count_variance"],
+                "variance_on_arrival": result["variance_on_arrival"],
+                "variance_after_quarantine": result["variance_after_quarantine"],
+                "findings_by_kind": result["findings_by_kind"],
+                "verdict": result["verdict"],
+                "watermark_advanced": result["watermark_after"] is not None,
+            }
+        )
+    return {
+        "source_rows": len(rows),
+        "closest_quantity_pair": pair,
+        "tolerance": loader.TOLERANCE,
+        "source_and_loader_totals_agree_exactly": _totals_agree(doc, rows),
+        "arms": out,
+        "late_arrival_race": _late_arrival_race(doc, rows),
+    }
+
+
+def _late_arrival_race(doc, rows):
+    """What a reconciliation with no ceiling does to a load that was merely punctual.
+
+    The extra row is inserted by the damage callable, which runs after the extract and
+    before the reconciliation query, because that is where the race is.
+    """
+    late = dict(rows[0])
+    late["invoice_no"] = "INV-LATE-9999"
+    late["invoiced_at"] = "2026-12-24T06:30:00"
+    out = {}
+    for label, bound in (("with_a_ceiling", True), ("without_a_ceiling", False)):
+        src, ctl = _seeded(doc, rows)
+
+        def damage(batch, src=src):
+            source_db.seed_table(src, doc["target"]["table"], [late])
+            return transport.deliver(batch)
+
+        result = loader.load_once(src, ctl, doc, "quantity", damage=damage, bound_high=bound)
+        out[label] = {
+            "verdict": result["verdict"],
+            "row_count_variance": result["row_count_variance"],
+            "variance_on_arrival": result["variance_on_arrival"],
+        }
+    return out
+
+
+def _totals_agree(doc, rows):
+    """Whether the source sum and the loader sum land on the same float.
+
+    The two sides add the same values in different orders, so this is not guaranteed in
+    general. It is a property of the corpus and it is measured rather than assumed.
+    """
+    src, _ = _seeded(doc, rows)
+    sql = source_db.control_total(src, doc["target"]["table"], "quantity")
+    mine = checks.control_total(doc, rows, "quantity")
+    return sql["total"] == mine["total"]
+
+
+def watermark_source_section(docs):
+    """Whether taking the high watermark from what arrived recovers a dropped newest row.
+
+    Four settings over two sources. The transport fails once by dropping the newest row
+    and then works, which is the only failure shape that can tell the settings apart. A
+    transport that fails the same way every run never recovers under any of them.
+
+    The two sources differ in one property and it is the whole result. Invoice lines
+    share a timestamp across a whole invoice. Point of sale rows mostly do not.
+    """
+    drop_newest = lambda r: transport.lose_row(r, len(r) - 1)  # noqa: E731
+    cases = (
+        ("supplier_invoices", "quantity", generate.supplier_invoices()),
+        ("pos_sales", "quantity_sold", generate.pos_sales()),
+    )
+    out = []
+    for source_id, column, rows in cases:
+        doc = docs[source_id]
+        stamps = [r[doc["watermark_column"]] for r in rows]
+        newest = max(stamps)
+        for watermark_from in ("extract", "delivered"):
+            for gate in (False, True):
+                src, ctl = _seeded(doc, rows)
+                played = loader.replay(
+                    src,
+                    ctl,
+                    doc,
+                    column,
+                    [drop_newest, None],
+                    watermark_from=watermark_from,
+                    gate_on_reconciliation=gate,
+                )
+                out.append(
+                    {
+                        "source_id": source_id,
+                        "watermark_from": watermark_from,
+                        "reconciliation_gate": gate,
+                        "rows_ever_landed": played["distinct_rows_ever_landed"],
+                        "rows_lost_for_good": played["rows_lost_for_good"],
+                        "verdicts": [r["verdict"] for r in played["per_run"]],
+                    }
+                )
+        out.append(
+            {
+                "source_id": source_id,
+                "rows": len(rows),
+                "distinct_watermark_values": len(set(stamps)),
+                "rows_at_the_newest_watermark": stamps.count(newest),
+            }
+        )
+    return {"runs_per_setting": 2, "results": out}
+
+
+def azure_configuration_section():
+    """The rules over the Terraform and the pipeline, and their planted defects.
+
+    Nothing here deploys. terraform is not installed on every machine this runs on, so
+    the rules read the files as text and the validator result is recorded in the README
+    beside the command rather than shelled out to from the suite.
+    """
+    cfg = infra_rules.read_configuration(INFRA_DIR, PIPELINE)
+    rows = infra_defects.grade(cfg)
+    cov = infra_defects.coverage(rows)
+    return {
+        "tf_files": len(sorted(INFRA_DIR.glob("*.tf"))),
+        "blocks": len(cfg["blocks"]),
+        "pipeline_activities": len(cfg["activities"]),
+        "rules": len(infra_rules.RULES),
+        "rules_reading_two_collections": sum(1 for _, n in infra_rules.RULES if n > 1),
+        "findings_on_the_committed_configuration": len(infra_rules.findings(cfg)),
+        "defects": len(rows),
+        "defects_planted": sum(1 for r in rows if r["planted"]),
+        "defects_refused": sum(1 for r in rows if r["refused"]),
+        "defects_naming_the_expected_reason": sum(1 for r in rows if r["expected_detail_found"]),
+        "defects_that_trip_a_second_rule": sum(1 for r in rows if r["also_tripped"]),
+        "rules_with_full_collection_coverage": sum(
+            1 for v in cov.values() if v["collections_covered"] >= v["collections_read"]
+        ),
+        "rules_whose_defects_all_fail_differently": sum(
+            1 for v in cov.values() if v["distinct_details"] == v["defects"]
+        ),
+        "per_rule": [
+            {"rule": k, "read": v["collections_read"], "covered": v["collections_covered"],
+             "defects": v["defects"], "details": v["distinct_details"]}
+            for k, v in sorted(cov.items())
+        ],
+    }
+
+
+def document_date_section():
+    """The capture date, who decides each copy of it, and what moving one costs.
+
+    Three artifacts hold this date and before today nothing compared any two of them.
+    The arms below are what measured that. Each one moves a single copy four months and
+    puts the result to the coupling rule. Asking the whole suite would say nothing here,
+    because the suite is what was already measured as blind to all three.
+    """
+    capture = json.loads(CAPTURE.read_text(encoding="utf-8"))
+    probe = json.loads(PROBE.read_text(encoding="utf-8"))
+    readme = README.read_text(encoding="utf-8")
+    rows = doc_dates.grade(readme, probe, capture)
+    return {
+        "capture_date": doc_dates.capture_date(capture),
+        "copies": len(doc_dates.SOURCES),
+        "authority": doc_dates.SOURCES[0][0],
+        "disagreements_on_the_committed_files": len(
+            doc_dates.disagreements(readme, probe, capture)
+        ),
+        "arms": len(rows),
+        "arms_planted": sum(1 for r in rows if r["planted"]),
+        "arms_refused": sum(1 for r in rows if r["refused"]),
+        "arms_naming_the_expected_reason": sum(1 for r in rows if r["expected_detail_found"]),
+        "per_arm": [
+            {"collection": r["collection"], "refused": r["refused"], "findings": r["findings"]}
+            for r in rows
+        ],
+    }
+
+
 def build():
     docs, contracts = contract_section()
     manifest = {
@@ -256,6 +516,10 @@ def build():
             "unit_drift",
             "usda_catalogue",
             "control_table",
+            "incremental_load",
+            "watermark_source",
+            "azure_configuration",
+            "document_dates",
         ],
         "contracts": contracts,
         "contract_rules": rule_section(),
@@ -265,6 +529,10 @@ def build():
         "unit_drift": unit_drift_section(docs),
         "usda_catalogue": catalogue_section(),
         "control_table": control_section(docs),
+        "incremental_load": incremental_load_section(docs),
+        "watermark_source": watermark_source_section(docs),
+        "azure_configuration": azure_configuration_section(),
+        "document_dates": document_date_section(),
     }
     return manifest
 
@@ -312,33 +580,111 @@ def write(manifest, out=None):
     return [dated, latest]
 
 
-def report(m):
+def report_lines(m):
+    """Every line the script prints, built from the manifest and nothing else.
+
+    This exists as a separate function because printing used to be the only part of this
+    script nothing graded. A mutation pass left eighteen survivors and most of them were
+    in here, since the only check on the output grepped two numbers out of it. Returning
+    the lines lets a check compare the whole block against the manifest.
+    """
     c = m["contracts"]
     d = m["planted_defects"]
     r = m["contract_rules"]
     g = m["generators"]
     u = m["usda_catalogue"]
-    print("contracts {} columns {} findings {}".format(
-        c["contracts"], sum(x["columns"] for x in c["per_contract"]), c["total_findings"]))
-    print("rules {} of which {} read two collections, {} fully covered".format(
-        r["rules"], r["rules_reading_two_collections"], r["rules_with_full_collection_coverage"]))
-    print("planted defects {} of {} pairs, {} refused, {} with the expected detail".format(
-        d["planted"], d["pairs"], d["refused"], d["expected_detail_found"]))
-    print("generated rows sales {} invoices {} counts {} recipe {}".format(
-        g["pos_sales_rows"], g["supplier_invoice_rows"], g["inventory_count_rows"], g["recipe_lines"]))
-    print("unit drift arms")
-    print("  arm                  factor     rows  caught  share   control total ratio")
+    ct = m["control_table"]
+    il = m["incremental_load"]
+    ws = m["watermark_source"]
+    az = m["azure_configuration"]
+
+    lines = [
+        "contracts {} columns {} findings {}".format(
+            c["contracts"], c["total_columns"], c["total_findings"]
+        ),
+        "rules {} of which {} read two collections, {} fully covered".format(
+            r["rules"], r["rules_reading_two_collections"], r["rules_with_full_collection_coverage"]
+        ),
+        "planted defects {} of {} pairs, {} refused, {} with the expected detail".format(
+            d["planted"], d["pairs"], d["refused"], d["expected_detail_found"]
+        ),
+        "generated rows sales {} invoices {} counts {} recipe {}".format(
+            g["pos_sales_rows"], g["supplier_invoice_rows"], g["inventory_count_rows"],
+            g["recipe_lines"],
+        ),
+        "unit drift arms",
+        "  arm                  factor     rows  caught  share   control total ratio",
+    ]
     for arm in m["unit_drift"]["arms"]:
-        print("  {:<20} {:>7} {:>7} {:>7} {:>7} {:>21}".format(
+        lines.append("  {:<20} {:>7} {:>7} {:>7} {:>7} {:>21}".format(
             arm["arm"], arm["factor"], arm["rows"], arm["rows_caught_by_range"],
             arm["share_caught"], arm["control_total_ratio"]))
-    print("catalogue rows {} titles {} periods with a second publish {} corrections {}".format(
+
+    lines.append("incremental load, {} rows in the source, tolerance {}".format(
+        il["source_rows"], il["tolerance"]))
+    lines.append("  arm                        arrived  landed  rowvar     on arrival  after quarantine")
+    for arm in il["arms"]:
+        lines.append("  {:<26} {:>7} {:>7} {:>6} {:>14} {:>17}".format(
+            arm["arm"], arm["rows_arrived"], arm["rows_landed"], arm["row_count_variance"],
+            arm["variance_on_arrival"], arm["variance_after_quarantine"]))
+    pair = il["closest_quantity_pair"]
+    lines.append("  closest quantity pair rows {} and {}, gap {}".format(
+        pair["lost_index"], pair["duplicated_index"], pair["gap"]))
+    lines.append("  source and loader totals agree exactly {}".format(
+        il["source_and_loader_totals_agree_exactly"]))
+    for label, row in sorted(il["late_arrival_race"].items()):
+        lines.append("  a row arriving mid load {:<18} {:<6} rowvar {:>3} variance {}".format(
+            label, row["verdict"], row["row_count_variance"], row["variance_on_arrival"]))
+
+    lines.append("watermark source over {} runs per setting".format(ws["runs_per_setting"]))
+    lines.append("  source             watermark   gate   ever landed  lost for good")
+    for row in ws["results"]:
+        if "watermark_from" not in row:
+            lines.append("  {:<18} rows {} distinct stamps {} at the newest {}".format(
+                row["source_id"], row["rows"], row["distinct_watermark_values"],
+                row["rows_at_the_newest_watermark"]))
+            continue
+        lines.append("  {:<18} {:<11} {:<6} {:>11} {:>14}".format(
+            row["source_id"], row["watermark_from"], str(row["reconciliation_gate"]),
+            row["rows_ever_landed"], row["rows_lost_for_good"]))
+
+    lines.append("catalogue rows {} titles {} periods with a second publish {} corrections {}".format(
         u["capture_rows"], u["distinct_titles"],
         u["periods_carrying_more_than_one_publish"], u["corrections"]))
-    print("price rows status {}".format(u["price_rows_status"]))
-    ct = m["control_table"]
-    print("control table sources {} loads {} variance {}".format(
+    lines.append("price rows status {}".format(u["price_rows_status"]))
+    lines.append("control table sources {} loads {} variance {}".format(
         ct["sources_registered"], ct["loads_audited"], ct["reconciliation_variance"]))
+    lines.append(
+        "azure configuration {} files {} blocks {} activities, {} findings".format(
+            az["tf_files"], az["blocks"], az["pipeline_activities"],
+            az["findings_on_the_committed_configuration"]
+        )
+    )
+    lines.append(
+        "azure rules {} of which {} read two collections, {} fully covered".format(
+            az["rules"], az["rules_reading_two_collections"],
+            az["rules_with_full_collection_coverage"]
+        )
+    )
+    lines.append(
+        "azure defects {} planted {} refused {} naming the reason, {} trip a second rule".format(
+            az["defects"], az["defects_refused"], az["defects_naming_the_expected_reason"],
+            az["defects_that_trip_a_second_rule"]
+        )
+    )
+    dd = m["document_dates"]
+    lines.append(
+        "capture date {} held in {} places, {} disagree, {} of {} moves refused".format(
+            dd["capture_date"], dd["copies"],
+            dd["disagreements_on_the_committed_files"], dd["arms_refused"], dd["arms"]
+        )
+    )
+    return lines
+
+
+def report(m):
+    for line in report_lines(m):
+        print(line)
 
 
 def main(argv=None):
