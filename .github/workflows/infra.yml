@@ -1,0 +1,71 @@
+# Grades the Terraform without deploying it. Every step here runs with no credential,
+# which is the only reason this workflow can be green before the federated credential
+# exists.
+#
+# TODO: the deploy job is missing on purpose. It needs an app registration with a
+# federated credential trusting this repository, and the tenant, subscription and
+# client ids are not set. Add the job in the same change that adds those ids.
+name: infra
+
+on:
+  push:
+    paths:
+      - "infra/**"
+      - ".github/workflows/infra.yml"
+  pull_request:
+    paths:
+      - "infra/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: formatting
+        run: terraform fmt -check -diff -recursive infra
+
+      - name: initialise with no backend
+        working-directory: infra
+        run: terraform init -backend=false
+
+      - name: validate
+        working-directory: infra
+        run: terraform validate
+
+      # The control. A gate that passes on the real configuration says nothing unless
+      # it also refuses a file carrying a known defect.
+      - name: refuse the planted defect
+        working-directory: infra/fixtures/misspelled_attribute
+        run: |
+          terraform init -backend=false
+          if terraform validate; then
+            echo "validate accepted the planted defect, so the gate above proves nothing"
+            exit 1
+          fi
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: suite
+        run: python -m pytest -q

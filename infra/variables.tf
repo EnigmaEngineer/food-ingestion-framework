@@ -1,0 +1,57 @@
+# Nothing here has a default that points at a real cloud. A variable naming a real
+# subscription and carrying a default is a resource somebody applies by accident.
+
+variable "subscription_id" {
+  description = "Azure subscription the framework deploys into"
+  type        = string
+}
+
+variable "tenant_id" {
+  description = "Entra tenant that owns the subscription"
+  type        = string
+}
+
+variable "location" {
+  description = "Azure region"
+  type        = string
+  default     = "eastus2"
+}
+
+variable "name_prefix" {
+  description = "Short prefix for every resource name"
+  type        = string
+  default     = "foodingest"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{4,12}$", var.name_prefix))
+    error_message = "Lower case letters and digits only, four to twelve characters."
+  }
+}
+
+variable "sql_server_host" {
+  description = "Host name of the on premises SQL Server the runtime reaches"
+  type        = string
+}
+
+variable "sql_server_database" {
+  description = "Database holding the supplier invoice tables"
+  type        = string
+  default     = "DistributionERP"
+}
+
+variable "sql_credential_secret_name" {
+  description = "Name of the Key Vault secret holding the SQL Server connection string"
+  type        = string
+  default     = "sql-server-connection-string"
+}
+
+variable "log_retention_days" {
+  description = "Retention on the Log Analytics workspace"
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.log_retention_days >= 30
+    error_message = "Thirty days is the floor for reading a failed load after a weekend."
+  }
+}

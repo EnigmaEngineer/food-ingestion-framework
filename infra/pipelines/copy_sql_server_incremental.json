@@ -1,0 +1,104 @@
+[
+  {
+    "name": "read_source_control_total",
+    "type": "Lookup",
+    "dependsOn": [],
+    "policy": {
+      "timeout": "0.00:10:00",
+      "retry": 2,
+      "retryIntervalInSeconds": 60
+    },
+    "typeProperties": {
+      "source": {
+        "type": "SqlServerSource",
+        "sqlReaderQuery": {
+          "value": "SELECT COUNT(*) AS row_count, SUM(Quantity) AS quantity_total FROM dbo.SupplierInvoiceLine WHERE InvoicedAt > '@{pipeline().parameters.watermark_low}' AND InvoicedAt <= '@{pipeline().parameters.watermark_high}'",
+          "type": "Expression"
+        },
+        "queryTimeout": "00:05:00"
+      },
+      "dataset": {
+        "referenceName": "ds_supplier_invoices_source",
+        "type": "DatasetReference"
+      },
+      "firstRowOnly": true
+    }
+  },
+  {
+    "name": "copy_invoice_lines",
+    "type": "Copy",
+    "dependsOn": [
+      {
+        "activity": "read_source_control_total",
+        "dependencyConditions": ["Succeeded"]
+      }
+    ],
+    "policy": {
+      "timeout": "0.01:00:00",
+      "retry": 2,
+      "retryIntervalInSeconds": 60
+    },
+    "typeProperties": {
+      "source": {
+        "type": "SqlServerSource",
+        "sqlReaderQuery": {
+          "value": "SELECT * FROM dbo.SupplierInvoiceLine WHERE InvoicedAt > '@{pipeline().parameters.watermark_low}' AND InvoicedAt <= '@{pipeline().parameters.watermark_high}' ORDER BY InvoicedAt",
+          "type": "Expression"
+        },
+        "partitionOption": "None"
+      },
+      "sink": {
+        "type": "ParquetSink",
+        "storeSettings": {
+          "type": "AzureBlobFSWriteSettings",
+          "copyBehavior": "PreserveHierarchy"
+        }
+      },
+      "enableStaging": false,
+      "validateDataConsistency": true
+    },
+    "inputs": [
+      {
+        "referenceName": "ds_supplier_invoices_source",
+        "type": "DatasetReference"
+      }
+    ],
+    "outputs": [
+      {
+        "referenceName": "ds_supplier_invoices_raw",
+        "type": "DatasetReference"
+      }
+    ]
+  },
+  {
+    "name": "reconcile_row_count",
+    "type": "IfCondition",
+    "description": "The source counted the window itself. The copy reports what it wrote. These are two numbers from two places and the run fails when they disagree.",
+    "dependsOn": [
+      {
+        "activity": "copy_invoice_lines",
+        "dependencyConditions": ["Succeeded"]
+      }
+    ],
+    "typeProperties": {
+      "expression": {
+        "value": "@equals(activity('read_source_control_total').output.firstRow.row_count, activity('copy_invoice_lines').output.rowsCopied)",
+        "type": "Expression"
+      },
+      "ifFalseActivities": [
+        {
+          "name": "fail_on_row_count_variance",
+          "type": "Fail",
+          "dependsOn": [],
+          "typeProperties": {
+            "message": {
+              "value": "@concat('source counted ', string(activity('read_source_control_total').output.firstRow.row_count), ' and the copy wrote ', string(activity('copy_invoice_lines').output.rowsCopied))",
+              "type": "Expression"
+            },
+            "errorCode": "ReconciliationVariance"
+          }
+        }
+      ]
+    }
+  }
+]
