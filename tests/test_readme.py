@@ -128,9 +128,18 @@ def test_the_capture_size_in_the_prose_is_the_capture(root, manifest):
 
 
 def test_the_unplantable_count_in_the_prose_is_the_manifest(root, manifest):
-    words = {4: "Four", 5: "Five", 3: "Three"}
-    n = len(manifest["planted_defects"]["unplantable"])
-    assert "{} of the sixty pairs could not be planted".format(words[n]) in readme(root)
+    """Both numbers in that sentence come from the manifest, including the total.
+
+    The total was the literal word sixty in this check, and adding a fifth contract took
+    the pair count to seventy five. So a check written to stop the prose going stale was
+    itself the stale thing, and it failed on a README that was right.
+    """
+    d = manifest["planted_defects"]
+    n = len(d["unplantable"])
+    expected = "{} of the {} pairs could not be planted".format(
+        _spelled(n).capitalize(), _spelled(d["pairs"])
+    )
+    assert expected in readme(root)
 
 
 def test_the_pound_threshold_in_the_prose_derives_from_the_contract(root, contracts):
@@ -267,12 +276,38 @@ def test_the_rule_count_in_prose_matches_the_manifest(root, manifest):
     assert "{} rules read two collections".format(_spelled(az["rules_reading_two_collections"])) in text
 
 
+ONES = (
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+    "seventeen", "eighteen", "nineteen",
+)
+TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+
+
 def _spelled(n):
-    words = {
-        1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
-        6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
-    }
-    return words[n]
+    """Spell a number the way the prose in the README spells it.
+
+    This was a dict stopping at ten and the rule count reached fourteen, so the check
+    raised KeyError on a README that was correct. That is the 10-31 fact arriving
+    through a different door: a check that cannot describe the repository it grades
+    argues for keeping the repository small. It now covers anything up to ninety nine,
+    which is well past where either rule set is going.
+    """
+    if n < 0 or n > 99:
+        raise ValueError("no spelling for {}".format(n))
+    if n < 20:
+        return ONES[n]
+    tens, ones = divmod(n, 10)
+    return TENS[tens] if not ones else "{} {}".format(TENS[tens], ONES[ones])
+
+
+def test_the_spelling_helper_covers_the_range_the_prose_uses():
+    """The helper is a check's own dependency, so it gets graded like anything else."""
+    assert _spelled(9) == "nine"
+    assert _spelled(10) == "ten"
+    assert _spelled(14) == "fourteen"
+    assert _spelled(20) == "twenty"
+    assert _spelled(42) == "forty two"
 
 
 def test_the_tolerance_in_prose_is_the_loader_constant(root, manifest):

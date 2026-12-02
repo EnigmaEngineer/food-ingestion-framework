@@ -29,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ingest import (  # noqa: E402
+    arrivals,
     checks,
+    connectors,
     contract,
     control,
     defects,
@@ -38,12 +40,13 @@ from ingest import (  # noqa: E402
     infra_defects,
     infra_rules,
     loader,
+    payloads,
     source_db,
     transport,
     usda,
 )
 
-MEASURED_ON = "2026-11-30"
+MEASURED_ON = "2026-12-01"
 
 CONTRACT_DIR = ROOT / "contracts"
 CAPTURE = ROOT / "fixtures" / "usda-published-7.json"
@@ -437,6 +440,178 @@ def watermark_source_section(docs):
     return {"runs_per_setting": 2, "results": out}
 
 
+INVOICE_COLUMNS = (
+    "invoice_no", "invoice_line", "invoiced_at", "supplier_id", "item_code",
+    "quantity", "quantity_unit", "unit_price", "extended_cost",
+)
+INVOICE_NUMERIC = frozenset({"quantity", "unit_price", "extended_cost"})
+ORDER_COLUMNS = (
+    "order_no", "order_line", "ordered_at", "supplier_id", "item_code",
+    "order_qty", "order_value",
+)
+ORDER_NUMERIC = frozenset({"order_qty", "order_value"})
+
+
+def _registered(doc):
+    """A control table holding one source and nothing else, for a single load."""
+    ctl = control.open_control(":memory:")
+    control.register_source(ctl, doc, "contracts/{}.yaml".format(doc["source_id"]))
+    return ctl
+
+
+def _arm(label, transport_name, doc, arrival, control_column, note):
+    ctl = _registered(doc)
+    try:
+        result = loader.load_arrival(ctl, doc, arrival, control_column)
+    finally:
+        ctl.close()
+    return {
+        "arm": label,
+        "transport": transport_name,
+        "declaration_scope": arrival.scope,
+        "parts": result["parts"],
+        "basis": result["basis"],
+        "rows_arrived": result["rows_arrived"],
+        "rows_landed": result["rows_landed"],
+        "declared_rows": result["declared_rows"],
+        "row_count_variance": result["row_count_variance"],
+        "variance_on_arrival": result["variance_on_arrival"],
+        "variance_after_quarantine": result["variance_after_quarantine"],
+        "findings_by_kind": result["findings_by_kind"],
+        "reconciled": result["reconciled"],
+        "verdict": result["verdict"],
+        "note": note,
+    }
+
+
+def _refused(label, transport_name, reader, note):
+    """An arm whose payload the reader would not parse at all.
+
+    A refusal is a result and it needs a row in the table beside the arms that loaded,
+    because the alternative is a table where the worst outcome is missing. The detail
+    string is recorded rather than the exception type, since the type is the same for
+    every refusal and the string is the part that names what was found.
+    """
+    try:
+        reader()
+    except connectors.ArrivalError as exc:
+        return {
+            "arm": label,
+            "transport": transport_name,
+            "refused_by_reader": True,
+            "detail": str(exc)[:90],
+            "note": note,
+        }
+    return {
+        "arm": label,
+        "transport": transport_name,
+        "refused_by_reader": False,
+        "detail": "the reader accepted a payload this arm expected it to refuse",
+        "note": note,
+    }
+
+
+def connector_arrival_section(docs):
+    """What a declaration can and cannot catch, over three transports.
+
+    The incremental load reconciles against a source that can be queried. Two of the
+    three transports here cannot be, so the control total travels inside the payload and
+    the question becomes what a travelling figure is worth.
+
+    The answer turns on scope and the arms are built to show it rather than to argue it.
+    A trailer describes one file. A mail header describes one message, which may carry
+    several attachments. An API envelope describes a whole result set. A duplication
+    below the declaration's scope moves the arrived side only and the variance sees it.
+    A duplication at the same scope moves both sides together and no arithmetic over
+    the two numbers can see it at all.
+
+    The redelivered arms are the ones to read. Both reconcile to a variance of zero on
+    a batch that is exactly twice what it should be. The duplicate key check is what
+    catches them, which is a uniqueness constraint rather than a sum, and a source whose
+    key is not genuinely unique would have nothing left.
+    """
+    invoices = docs["supplier_invoices"]
+    orders = docs["vendor_orders"]
+    inv_rows = generate.supplier_invoices(days=3)
+    ord_rows = generate.vendor_orders()
+
+    text = payloads.sftp_file(inv_rows, INVOICE_COLUMNS, "extended_cost")
+    message = payloads.mailbox_message(
+        inv_rows, INVOICE_COLUMNS, "extended_cost", parts=3
+    )
+    pages = payloads.oauth_pages(ord_rows, ORDER_COLUMNS, "order_value", per_page=8)
+
+    def sftp(t):
+        return connectors.read_sftp_drop(t, numeric=INVOICE_NUMERIC)
+
+    def mail(msg):
+        return connectors.read_mailbox_attachment(msg, numeric=INVOICE_NUMERIC)
+
+    def api(pgs):
+        return connectors.read_oauth_pages(
+            arrivals.pages_as_fetch(pgs), numeric=ORDER_NUMERIC
+        )
+
+    arms = [
+        _arm("sftp.clean", "sftp", invoices, sftp(text), "extended_cost",
+             "the file as the supplier wrote it"),
+        _arm("sftp.lost_one_line", "sftp", invoices, sftp(arrivals.lose_one_line(text, 1)),
+             "extended_cost", "one data line gone, header and trailer intact"),
+        _arm("sftp.redelivered", "sftp", invoices,
+             connectors.merge([sftp(t) for t in arrivals.redeliver(text)]),
+             "extended_cost", "the same file twice, so both sides of the sum double"),
+        _arm("mailbox.clean", "mailbox", invoices, mail(message), "extended_cost",
+             "one message, three attachments, one declaration"),
+        _arm("mailbox.quoted_in_reply", "mailbox", invoices,
+             mail(arrivals.quote_attachment_in_reply(message)), "extended_cost",
+             "an attachment repeated inside the message, below the declared scope"),
+        _arm("mailbox.redelivered", "mailbox", invoices,
+             connectors.merge([mail(m) for m in arrivals.redeliver_message(message)]),
+             "extended_cost", "the same message twice, at the declared scope"),
+        _arm("api.clean", "oauth_api", orders, api(pages), "order_value",
+             "four pages walked to the end of the cursor"),
+        _arm("api.page_boundary_overlap", "oauth_api", orders,
+             api(arrivals.overlap_page_boundary(pages, 0)), "order_value",
+             "one record repeated across a page edge, below the envelope scope"),
+        _arm("api.page_capped_silently", "oauth_api", orders,
+             api(arrivals.cap_page(pages, 1, 2)), "order_value",
+             "a page returns fewer rows than it holds and says nothing"),
+        _arm("api.token_expired_midway", "oauth_api", orders,
+             api(arrivals.expire_token(pages, after=2)), "order_value",
+             "paging stops early and the client reads it as the end"),
+        _arm("mailbox.declaration_stripped", "mailbox", invoices,
+             mail(arrivals.strip_declaration(message)), "extended_cost",
+             "the supplier stops writing the count, so there is nothing to compare"),
+    ]
+
+    refusals = [
+        _refused("sftp.transfer_cut", "sftp",
+                 lambda: sftp(arrivals.cut_transfer(text, 0.6)),
+                 "the trailer goes with the tail, so the file has lost its own claim"),
+    ]
+
+    caught = [a for a in arms if not a["reconciled"]]
+    missed = [
+        a for a in arms
+        if a["reconciled"] and a["arm"] not in ("sftp.clean", "mailbox.clean", "api.clean")
+    ]
+    return {
+        "invoice_rows": len(inv_rows),
+        "order_rows": len(ord_rows),
+        "page_size": 8,
+        "attachments_per_message": 3,
+        "arms": arms,
+        "reader_refusals": refusals,
+        "arms_total": len(arms),
+        "arms_reconciliation_caught": len(caught),
+        "arms_reconciliation_missed": len(missed),
+        "arms_missed_but_flagged_by_key_check": len(
+            [a for a in missed if a["findings_by_kind"].get("duplicate_key")]
+        ),
+        "declaration_scopes": sorted({a["declaration_scope"] for a in arms}),
+    }
+
+
 def azure_configuration_section():
     """The rules over the Terraform and the pipeline, and their planted defects.
 
@@ -451,6 +626,11 @@ def azure_configuration_section():
         "tf_files": len(sorted(INFRA_DIR.glob("*.tf"))),
         "blocks": len(cfg["blocks"]),
         "pipeline_activities": len(cfg["activities"]),
+        "workflow_definitions": len(cfg["workflows"]),
+        "workflow_actions": sum(
+            len(infra_rules._actions(wf.get("definition") or {}))
+            for wf in cfg["workflows"].values()
+        ),
         "rules": len(infra_rules.RULES),
         "rules_reading_two_collections": sum(1 for _, n in infra_rules.RULES if n > 1),
         "findings_on_the_committed_configuration": len(infra_rules.findings(cfg)),
@@ -518,6 +698,7 @@ def build():
             "control_table",
             "incremental_load",
             "watermark_source",
+            "connector_arrivals",
             "azure_configuration",
             "document_dates",
         ],
@@ -531,6 +712,7 @@ def build():
         "control_table": control_section(docs),
         "incremental_load": incremental_load_section(docs),
         "watermark_source": watermark_source_section(docs),
+        "connector_arrivals": connector_arrival_section(docs),
         "azure_configuration": azure_configuration_section(),
         "document_dates": document_date_section(),
     }
@@ -597,6 +779,7 @@ def report_lines(m):
     il = m["incremental_load"]
     ws = m["watermark_source"]
     az = m["azure_configuration"]
+    ca = m["connector_arrivals"]
 
     lines = [
         "contracts {} columns {} findings {}".format(
@@ -677,6 +860,38 @@ def report_lines(m):
         "capture date {} held in {} places, {} disagree, {} of {} moves refused".format(
             dd["capture_date"], dd["copies"],
             dd["disagreements_on_the_committed_files"], dd["arms_refused"], dd["arms"]
+        )
+    )
+    lines.append(
+        "connector arrivals, {} invoice rows and {} order rows, pages of {}".format(
+            ca["invoice_rows"], ca["order_rows"], ca["page_size"]
+        )
+    )
+    lines.append(
+        "  arm                            scope        arr land decl rowvar"
+        "     variance recon verdict"
+    )
+    for arm in ca["arms"]:
+        lines.append(
+            "  {:<30} {:<12} {:>3} {:>4} {:>4} {:>6} {:>12} {:>5} {}".format(
+                arm["arm"], arm["declaration_scope"], arm["rows_arrived"],
+                arm["rows_landed"], str(arm["declared_rows"]),
+                str(arm["row_count_variance"]), str(arm["variance_on_arrival"]),
+                str(arm["reconciled"]), arm["verdict"],
+            )
+        )
+    for refusal in ca["reader_refusals"]:
+        lines.append(
+            "  {:<30} refused by the reader {}".format(
+                refusal["arm"], refusal["refused_by_reader"]
+            )
+        )
+    lines.append(
+        "  {} arms, reconciliation caught {}, missed {}, of which {} were flagged"
+        " by the key check".format(
+            ca["arms_total"], ca["arms_reconciliation_caught"],
+            ca["arms_reconciliation_missed"],
+            ca["arms_missed_but_flagged_by_key_check"],
         )
     )
     return lines

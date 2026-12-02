@@ -36,7 +36,7 @@ def expected(m):
     c, d, r = m["contracts"], m["planted_defects"], m["contract_rules"]
     g, u, ct = m["generators"], m["usda_catalogue"], m["control_table"]
     il, ws, az = m["incremental_load"], m["watermark_source"], m["azure_configuration"]
-    dd = m["document_dates"]
+    dd, ca = m["document_dates"], m["connector_arrivals"]
 
     out = []
     out.append("contracts %d columns %d findings %d" % (
@@ -104,6 +104,26 @@ def expected(m):
     out.append("capture date %s held in %d places, %d disagree, %d of %d moves refused" % (
         dd["capture_date"], dd["copies"], dd["disagreements_on_the_committed_files"],
         dd["arms_refused"], dd["arms"]))
+
+    out.append("connector arrivals, %d invoice rows and %d order rows, pages of %d" % (
+        ca["invoice_rows"], ca["order_rows"], ca["page_size"]))
+    out.append(
+        "  arm                            scope        arr land decl rowvar"
+        "     variance recon verdict")
+    for a in ca["arms"]:
+        out.append("  %-30s %-12s %3s %4s %4s %6s %12s %5s %s" % (
+            a["arm"], a["declaration_scope"], a["rows_arrived"], a["rows_landed"],
+            a["declared_rows"], a["row_count_variance"], a["variance_on_arrival"],
+            a["reconciled"], a["verdict"]))
+    for refusal in ca["reader_refusals"]:
+        out.append("  %-30s refused by the reader %s" % (
+            refusal["arm"], refusal["refused_by_reader"]))
+    out.append(
+        "  %d arms, reconciliation caught %d, missed %d, of which %d were flagged"
+        " by the key check" % (
+            ca["arms_total"], ca["arms_reconciliation_caught"],
+            ca["arms_reconciliation_missed"],
+            ca["arms_missed_but_flagged_by_key_check"]))
     return out
 
 

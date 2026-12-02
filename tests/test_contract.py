@@ -94,10 +94,19 @@ def test_the_committed_contracts_all_pass(contracts):
         assert contract.findings(doc) == [], source_id
 
 
-def test_there_are_four_committed_contracts_and_each_names_a_distinct_target(contracts):
+def test_every_committed_contract_names_a_distinct_target(contracts):
+    """Five contracts now, and no two of them share a table.
+
+    The count was pinned at four and the pin is now the directory listing rather than a
+    literal. A hard four was a check that had to be edited by the person
+    adding a source, which is the one person who already knows the number went up. The
+    property worth holding is that no two contracts write to the same table, because
+    that is the one a reviewer cannot see by counting files.
+    """
     targets = {(d["target"]["schema"], d["target"]["table"]) for d in contracts.values()}
-    assert len(contracts) == 4
-    assert len(targets) == 4
+    assert len(contracts) >= 4
+    assert len(targets) == len(contracts)
+    assert len({d["source_id"] for d in contracts.values()}) == len(contracts)
 
 
 def test_a_column_entry_that_is_not_a_mapping_is_reported_and_not_crashed_on():
