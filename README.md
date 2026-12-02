@@ -35,9 +35,16 @@ contracts/*.yaml ──► scripts/onboard.py ──► control table
        │                                                                          │
        │  count and sum over the source table                                     ▼
        └──────────────────────────────► ingest/loader.py ◄── ingest/checks.py verdict
-                                             │
+                                             │   load_once, reconciled against a query
                                              ▼
-                                        control.record_load, two totals per load
+                                        control.record_load, basis queried
+
+  SFTP drop ────┐
+  mailbox msg ──┼──► ingest/connectors.py ──► Arrival(rows, declared, scope)
+  OAuth pages ──┘            │                         │
+                             │   the control total travels inside the payload
+                             ▼                         ▼
+             ingest/arrivals.py faults      loader.load_arrival, basis declared
 
   ingest/units.py converts a declared range into canonical units for the row checks
 
@@ -79,15 +86,17 @@ carries two planted defects, one per collection. One edit that empties one colle
 fills another gets refused for two reasons at once and grades neither of them.
 
 ```
-contracts 4 columns 29 findings 0
+contracts 5 columns 36 findings 0
 rules 10 of which 5 read two collections, 10 fully covered
-planted defects 56 of 60 pairs, 56 refused, 56 with the expected detail
+planted defects 71 of 75 pairs, 71 refused, 71 with the expected detail
 generated rows sales 210 invoices 84 counts 60 recipe 6
 ```
 
-Four of the sixty pairs could not be planted. `usda_market_reports` declares no measured
+Four of the seventy five pairs could not be planted. `usda_market_reports` declares no measured
 quantity, so the unit and range defects have nothing to edit in it. Those four rows stay in
 the output carrying their reason, because a skipped defect reads exactly like a killed one.
+`vendor_orders` is the newest contract and it added fifteen plantable pairs without
+adding a rule. That is the framework's own claim holding up under its own measurement.
 
 ## What the public USDA endpoints actually give you
 
@@ -154,6 +163,71 @@ and not by the total, because quarantining it puts the sum back to zero variance
 reconciliation with no upper bound fails a load for being punctual: a row inserted into the
 source between the extract and the reconciliation query is counted on one side only.
 
+## Three transports with no source to query, and what a travelling total is worth
+
+The reconciliation above asks the source for its own count and sum. That needs a source
+which is still there and still answerable, and two of the three transports a Logic App
+picks up are neither. An SFTP drop is a file the supplier wrote and walked away from. A
+mail attachment exists only in the message that carried it. Only the portal API can be
+asked the same question twice.
+
+So the control total has to travel inside the payload, which is what every EDI format
+does and the name for it is a trailer. `ingest/connectors.py` reads one per transport and
+returns the rows beside whatever the transport claimed about them. `ingest/arrivals.py`
+damages the payload before anybody parses a row out of it.
+
+The thing that decides what a declaration can catch is not the transport. It is the scope
+the declaration covers. A trailer describes one file. A mail header describes one message
+and the message may carry several attachments. An API envelope describes a whole result
+set and is fixed before the walk even starts.
+
+```
+connector arrivals, 18 invoice rows and 30 order rows, pages of 8
+  arm                            scope        arr land decl rowvar     variance recon verdict
+  sftp.clean                     file          18   18   18      0          0.0  True pass
+  sftp.lost_one_line             file          17   17   18     -1      -816.81 False break
+  sftp.redelivered               file          36   18   36      0          0.0  True break
+  mailbox.clean                  message       18   18   18      0          0.0  True pass
+  mailbox.quoted_in_reply        message       24   18   18      6      3831.57 False break
+  mailbox.redelivered            message       36   18   36      0          0.0  True break
+  api.clean                      result_set    30   30   30      0          0.0  True pass
+  api.page_boundary_overlap      result_set    31   30   30      1       311.81 False break
+  api.page_capped_silently       result_set    24   24   30     -6     -3530.27 False break
+  api.token_expired_midway       result_set    16   16   30    -14     -7619.32 False break
+  mailbox.declaration_stripped   message       18   18 None   None         None False break
+  sftp.transfer_cut              refused by the reader True
+  11 arms, reconciliation caught 6, missed 2, of which 2 were flagged by the key check
+```
+
+Read the two `redelivered` rows. Both are a batch that is exactly twice what it should
+be, and both reconcile to a variance of zero on the total and zero on the row count. That
+is not a tolerance being too loose. Duplicating a payload duplicates its declaration along
+with it, both sides of the subtraction move together, and no arithmetic over those two
+numbers can see it. The only reason either load breaks is the primary key check in
+`ingest/checks.py` flagging 18 repeated keys, which is a uniqueness constraint and a
+different kind of check entirely.
+
+Now read `mailbox.quoted_in_reply` against them. An attachment repeated inside one message
+is a duplication below the declared scope, so only the arrived side moves, and the
+variance is 3,831.57 against a declaration that stayed put. Same defect, one level down,
+and the arithmetic sees it. `api.page_boundary_overlap` is the same story for one record
+at 311.81, because the envelope total was read off the first page before the overlap
+happened.
+
+Two more worth naming. `sftp.transfer_cut` is refused by the reader rather than loaded,
+because the trailer is the last line of the file and a transfer that stops partway takes
+it along with the rows. Put those counts in a header instead and a truncated file arrives
+carrying a confident declaration about rows that are not in it. And
+`mailbox.declaration_stripped` is the case where a supplier quietly stops writing the
+count: there is nothing to compare, so the load breaks and the audit records its basis as
+`none`. Passing it would have put a null variance in a column that otherwise means
+reconciled.
+
+That last point is why `load_audit` gained a `control_basis` column today. A zero variance
+against a queried source and a zero variance against the payload's own trailer are not the
+same evidence, and an audit that cannot tell them apart invites somebody to read the
+second as proof the source agrees.
+
 ## Which watermark the loader records, and why it usually changes nothing
 
 The careful looking fix for a lost row is to take the high watermark from what arrived
@@ -190,7 +264,10 @@ reads the window again.
 
 Terraform under `infra/` declares a Data Factory and a self hosted integration runtime
 that reaches the source network. It also declares the Key Vault the SQL connection string
-is read from and one pipeline doing the incremental copy.
+is read from and one pipeline doing the incremental copy. `infra/logic_apps.tf` adds the
+three workflow standard apps that pick up the sources the factory does not reach, each
+with its definition held as JSON under `infra/workflows/` so the workflow can be read on
+its own rather than through a heredoc inside HCL.
 
 ```
 terraform fmt -check -recursive infra
@@ -202,16 +279,23 @@ terraform -chdir=infra validate
 while this was being written. The dataset resource takes `table_name` and has no `schema`
 argument at all, which is worth knowing before writing a comment about the one you assumed
 was there. What validate cannot have an opinion on is a configuration that is valid and
-wrong, so nine rules read the files as text and judge them.
+wrong, so fourteen rules read the files as text and judge them. Five of them read the
+workflow definitions, where a valid workflow doing the wrong thing in the wrong order is
+the only kind of defect there is.
 
 ```
-azure configuration 5 files 27 blocks 3 activities, 0 findings
-azure rules 9 of which 3 read two collections, 9 fully covered
-azure defects 13 planted 13 refused 13 naming the reason, 1 trip a second rule
+azure configuration 6 files 37 blocks 3 activities, 0 findings
+azure rules 14 of which 5 read two collections, 14 fully covered
+azure defects 22 planted 22 refused 22 naming the reason, 1 trip a second rule
 ```
+
+It reads 3 workflow definitions carrying 25 actions between them, counting the ones
+nested inside a loop or a switch. A rule that only read the top level would report clean
+on all three, because every step worth judging in these workflows is inside a Foreach or
+an Until.
 
 Every rule is pointed at a copy of the configuration carrying a defect written for it and
-has to refuse that copy. Three rules read two collections and each of those carries one
+has to refuse that copy. Five rules read two collections and each of those carries one
 defect per collection. `infra/fixtures/misspelled_attribute/` is the control for the
 validator itself: a report saying validate found nothing reads the same whether validate is
 discerning or whether it never ran, so the workflow fails if that directory is accepted.
@@ -222,6 +306,17 @@ so the key a node registers with lands in Terraform state as plain text and noth
 provider stops it reaching a plan log. That is why there is no backend block yet and why
 state does not belong on a laptop. A rule refuses any output that publishes the key, which
 is the only part of it the configuration can control.
+
+Two of the workflow rules were changed by the files they were written against rather than
+by a planted defect. `the_storage_account_permits_a_shared_key` refused any account not
+disabling shared keys, and `azurerm_logic_app_standard` takes `storage_account_access_key`
+as a required argument, so the account holding run history cannot disable them and still
+start. The rule now refuses a key grant nothing in the configuration reads, which is the
+thing actually worth refusing, and it also refuses the reverse. And
+`a_secret_bearing_action_leaves_its_run_history_readable` found the page fetch sending its
+bearer token in a header with no `secureData` on it, which was a real defect in a file
+written the same hour. Its first version then demanded that the same action hide its
+outputs, which are purchase orders. It now asks for the side that holds the credential.
 
 ## The dates this document publishes
 
@@ -243,13 +338,13 @@ against each other cannot see.
 
 ## Checks
 
-303 checks, none skipped.
+407 checks, none skipped.
 
 ```
 python3 -m pytest -q
 ```
 
-The counts and digests above were derived on 2026-11-30 by `scripts/measure.py`. The
+The counts and digests above were derived on 2026-12-01 by `scripts/measure.py`. The
 window table is the probe manifest and it carries the date the capture was taken, which
 the capture file states itself.
 
@@ -262,8 +357,19 @@ than republishing a number.
 
 - Nothing is deployed and nothing has been planned. `terraform plan` needs credentials, so
   a variable validation block in this configuration grades nothing and the role assignment
-  on the vault has never resolved a principal id. There is no Logic App and no Snowflake
-  stage.
+  on the vault has never resolved a principal id. The three Logic Apps are definitions that
+  no Logic App engine has parsed, and there is no Snowflake stage.
+- The workflow rules grade the definitions against this repository's reading of the
+  product and nothing else. A JSON file that satisfies all five would still be refused by
+  the engine for something none of them knows about, and the `$connections` parameter in
+  two of them resolves to a connection resource that is not declared in Terraform at all.
+- The connector measurement runs on payloads this repository also wrote. The readers are
+  graded against files `ingest/payloads.py` built, so the arms measure what the
+  reconciliation does about a defect and not whether a real supplier's file parses. A
+  genuine export from a point of sale system is the thing that would settle that.
+- `load_arrival` reconciles on the arrived total and not the landed one, which is the same
+  choice `load_once` makes. On the redelivered arms that means a reconciled true sitting
+  beside a breaking verdict, and the two have to be read together.
 - The integration runtime resource creates the runtime object inside the factory and
   installs nothing. A node on the source network has to be registered against it with an
   auth key by hand, and that key is a credential this repository never holds.

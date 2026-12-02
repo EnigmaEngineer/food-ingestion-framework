@@ -1,10 +1,10 @@
 {
  "azure_configuration": {
   "blocks": 37,
-  "defects": 20,
-  "defects_naming_the_expected_reason": 20,
-  "defects_planted": 20,
-  "defects_refused": 20,
+  "defects": 22,
+  "defects_naming_the_expected_reason": 22,
+  "defects_planted": 22,
+  "defects_refused": 22,
   "defects_that_trip_a_second_rule": 1,
   "findings_on_the_committed_configuration": 0,
   "per_rule": [
@@ -30,9 +30,9 @@
     "rule": "a_runtime_authorization_key_is_published"
    },
    {
-    "covered": 1,
-    "defects": 1,
-    "details": 1,
+    "covered": 3,
+    "defects": 3,
+    "details": 3,
     "read": 1,
     "rule": "a_secret_bearing_action_leaves_its_run_history_readable"
    },

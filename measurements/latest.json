@@ -1,10 +1,10 @@
 {
  "azure_configuration": {
-  "blocks": 27,
-  "defects": 13,
-  "defects_naming_the_expected_reason": 13,
-  "defects_planted": 13,
-  "defects_refused": 13,
+  "blocks": 37,
+  "defects": 22,
+  "defects_naming_the_expected_reason": 22,
+  "defects_planted": 22,
+  "defects_refused": 22,
   "defects_that_trip_a_second_rule": 1,
   "findings_on_the_committed_configuration": 0,
   "per_rule": [
@@ -13,7 +13,28 @@
     "defects": 1,
     "details": 1,
     "read": 1,
+    "rule": "a_mailbox_workflow_has_no_duplicate_guard"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_paged_workflow_walks_without_a_bound"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
     "rule": "a_runtime_authorization_key_is_published"
+   },
+   {
+    "covered": 3,
+    "defects": 3,
+    "details": 3,
+    "read": 1,
+    "rule": "a_secret_bearing_action_leaves_its_run_history_readable"
    },
    {
     "covered": 1,
@@ -44,6 +65,20 @@
     "rule": "a_trust_variable_carries_a_default"
    },
    {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_workflow_deletes_a_file_it_did_not_archive"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_workflow_identity_can_write_the_secret_it_reads"
+   },
+   {
     "covered": 2,
     "defects": 3,
     "details": 3,
@@ -58,10 +93,10 @@
     "rule": "the_sql_linked_service_holds_a_connection_string"
    },
    {
-    "covered": 1,
-    "defects": 1,
-    "details": 1,
-    "read": 1,
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
     "rule": "the_storage_account_permits_a_shared_key"
    },
    {
@@ -73,11 +108,13 @@
    }
   ],
   "pipeline_activities": 3,
-  "rules": 9,
-  "rules_reading_two_collections": 3,
-  "rules_whose_defects_all_fail_differently": 9,
-  "rules_with_full_collection_coverage": 9,
-  "tf_files": 5
+  "rules": 14,
+  "rules_reading_two_collections": 5,
+  "rules_whose_defects_all_fail_differently": 14,
+  "rules_with_full_collection_coverage": 14,
+  "tf_files": 6,
+  "workflow_actions": 25,
+  "workflow_definitions": 3
  },
  "batch_checks": {
   "clean_batch": {
@@ -106,6 +143,227 @@
    "rows_total": 110,
    "verdict": "break"
   }
+ },
+ "connector_arrivals": {
+  "arms": [
+   {
+    "arm": "sftp.clean",
+    "basis": "declared",
+    "declaration_scope": "file",
+    "declared_rows": 18,
+    "findings_by_kind": {},
+    "note": "the file as the supplier wrote it",
+    "parts": 1,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 18,
+    "rows_landed": 18,
+    "transport": "sftp",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "sftp.lost_one_line",
+    "basis": "declared",
+    "declaration_scope": "file",
+    "declared_rows": 18,
+    "findings_by_kind": {},
+    "note": "one data line gone, header and trailer intact",
+    "parts": 1,
+    "reconciled": false,
+    "row_count_variance": -1,
+    "rows_arrived": 17,
+    "rows_landed": 17,
+    "transport": "sftp",
+    "variance_after_quarantine": -816.81,
+    "variance_on_arrival": -816.81,
+    "verdict": "break"
+   },
+   {
+    "arm": "sftp.redelivered",
+    "basis": "declared",
+    "declaration_scope": "file",
+    "declared_rows": 36,
+    "findings_by_kind": {
+     "duplicate_key": 18
+    },
+    "note": "the same file twice, so both sides of the sum double",
+    "parts": 2,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 36,
+    "rows_landed": 18,
+    "transport": "sftp",
+    "variance_after_quarantine": -6777.48,
+    "variance_on_arrival": 0.0,
+    "verdict": "break"
+   },
+   {
+    "arm": "mailbox.clean",
+    "basis": "declared",
+    "declaration_scope": "message",
+    "declared_rows": 18,
+    "findings_by_kind": {},
+    "note": "one message, three attachments, one declaration",
+    "parts": 3,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 18,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "mailbox.quoted_in_reply",
+    "basis": "declared",
+    "declaration_scope": "message",
+    "declared_rows": 18,
+    "findings_by_kind": {
+     "duplicate_key": 6
+    },
+    "note": "an attachment repeated inside the message, below the declared scope",
+    "parts": 4,
+    "reconciled": false,
+    "row_count_variance": 6,
+    "rows_arrived": 24,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 3831.57,
+    "verdict": "break"
+   },
+   {
+    "arm": "mailbox.redelivered",
+    "basis": "declared",
+    "declaration_scope": "message",
+    "declared_rows": 36,
+    "findings_by_kind": {
+     "duplicate_key": 18
+    },
+    "note": "the same message twice, at the declared scope",
+    "parts": 6,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 36,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": -6777.48,
+    "variance_on_arrival": 0.0,
+    "verdict": "break"
+   },
+   {
+    "arm": "api.clean",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {},
+    "note": "four pages walked to the end of the cursor",
+    "parts": 4,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 30,
+    "rows_landed": 30,
+    "transport": "oauth_api",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "api.page_boundary_overlap",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {
+     "duplicate_key": 1
+    },
+    "note": "one record repeated across a page edge, below the envelope scope",
+    "parts": 4,
+    "reconciled": false,
+    "row_count_variance": 1,
+    "rows_arrived": 31,
+    "rows_landed": 30,
+    "transport": "oauth_api",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 311.81,
+    "verdict": "break"
+   },
+   {
+    "arm": "api.page_capped_silently",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {},
+    "note": "a page returns fewer rows than it holds and says nothing",
+    "parts": 4,
+    "reconciled": false,
+    "row_count_variance": -6,
+    "rows_arrived": 24,
+    "rows_landed": 24,
+    "transport": "oauth_api",
+    "variance_after_quarantine": -3530.27,
+    "variance_on_arrival": -3530.27,
+    "verdict": "break"
+   },
+   {
+    "arm": "api.token_expired_midway",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {},
+    "note": "paging stops early and the client reads it as the end",
+    "parts": 2,
+    "reconciled": false,
+    "row_count_variance": -14,
+    "rows_arrived": 16,
+    "rows_landed": 16,
+    "transport": "oauth_api",
+    "variance_after_quarantine": -7619.32,
+    "variance_on_arrival": -7619.32,
+    "verdict": "break"
+   },
+   {
+    "arm": "mailbox.declaration_stripped",
+    "basis": "none",
+    "declaration_scope": "message",
+    "declared_rows": null,
+    "findings_by_kind": {},
+    "note": "the supplier stops writing the count, so there is nothing to compare",
+    "parts": 3,
+    "reconciled": false,
+    "row_count_variance": null,
+    "rows_arrived": 18,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": null,
+    "variance_on_arrival": null,
+    "verdict": "break"
+   }
+  ],
+  "arms_missed_but_flagged_by_key_check": 2,
+  "arms_reconciliation_caught": 6,
+  "arms_reconciliation_missed": 2,
+  "arms_total": 11,
+  "attachments_per_message": 3,
+  "declaration_scopes": [
+   "file",
+   "message",
+   "result_set"
+  ],
+  "invoice_rows": 18,
+  "order_rows": 30,
+  "page_size": 8,
+  "reader_refusals": [
+   {
+    "arm": "sftp.transfer_cut",
+    "detail": "the last line is not a trailer, so the transfer was cut short: 'INV-MID-1001,11,2026-10-02",
+    "note": "the trailer goes with the tail, so the file has lost its own claim",
+    "refused_by_reader": true,
+    "transport": "sftp"
+   }
+  ]
  },
  "contract_rules": {
   "per_rule": [
@@ -165,7 +423,7 @@
   "rules_with_full_collection_coverage": 10
  },
  "contracts": {
-  "contracts": 4,
+  "contracts": 5,
   "per_contract": [
    {
     "columns": 5,
@@ -194,9 +452,16 @@
     "findings": 0,
     "numeric_columns": 0,
     "source_id": "usda_market_reports"
+   },
+   {
+    "columns": 7,
+    "connector": "logic_app_http_oauth",
+    "findings": 0,
+    "numeric_columns": 2,
+    "source_id": "vendor_orders"
    }
   ],
-  "total_columns": 29,
+  "total_columns": 36,
   "total_findings": 0
  },
  "control_table": {
@@ -205,7 +470,7 @@
    0.0,
    163771.95
   ],
-  "sources_registered": 4,
+  "sources_registered": 5,
   "watermark_after_a_breaking_load": "2026-10-14T06:30:00",
   "watermark_after_a_passing_load": "2026-10-14T06:30:00",
   "watermark_survives_reregistration": true
@@ -346,16 +611,17 @@
   "control_table",
   "incremental_load",
   "watermark_source",
+  "connector_arrivals",
   "azure_configuration",
   "document_dates"
  ],
- "measured_on": "2026-11-30",
+ "measured_on": "2026-12-01",
  "planted_defects": {
-  "defects_that_trip_a_second_rule": 8,
-  "expected_detail_found": 56,
-  "pairs": 60,
-  "planted": 56,
-  "refused": 56,
+  "defects_that_trip_a_second_rule": 10,
+  "expected_detail_found": 71,
+  "pairs": 75,
+  "planted": 71,
+  "refused": 71,
   "unplantable": [
    {
     "defect": "numeric_column_loses_its_unit",
