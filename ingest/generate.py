@@ -1,7 +1,7 @@
-"""Seeded generators for the three synthetic sources.
+"""Seeded generators for the four synthetic sources.
 
-Sales, invoices and inventory counts are invented. The market prices are not, and
-ingest/usda.py handles those.
+Sales, invoices, inventory counts and vendor orders are invented. The market prices
+are not, and ingest/usda.py handles those.
 
 Every generator takes a seed and returns the same rows for the same seed, so the
 figures in the README re-derive on another machine. Two things keep that true. The
@@ -111,6 +111,37 @@ def supplier_invoices(days=14, seed=23, duplicate_rate=0.0):
             rows.append(row)
             if duplicate_rate and rng.random() < duplicate_rate:
                 rows.append(dict(row))
+    return rows
+
+
+def vendor_orders(days=10, seed=41):
+    """Purchase order lines as the supplier portal reports them.
+
+    Deliberately smaller than the invoice corpus. The paging measurement needs a row
+    count that divides into several pages without taking a second to generate, and the
+    portal is the slowest of the four sources in any case.
+    """
+    rng = random.Random(seed)
+    rows = []
+    line = 0
+    for day in range(days):
+        supplier = SUPPLIERS[(day + 1) % len(SUPPLIERS)]
+        order_no = "PO-{}-{:04d}".format(supplier.split("-")[1][:3], 7000 + day)
+        for code, _, _, base in ITEMS[:3]:
+            line += 1
+            qty = round(rng.uniform(40.0, 300.0), 2)
+            unit_price = round(base * rng.uniform(0.92, 1.1), 4)
+            rows.append(
+                {
+                    "order_no": order_no,
+                    "order_line": line,
+                    "ordered_at": _ts(day, 9, 0),
+                    "supplier_id": supplier,
+                    "item_code": code,
+                    "order_qty": qty,
+                    "order_value": round(qty * unit_price, 2),
+                }
+            )
     return rows
 
 

@@ -1,0 +1,32 @@
+# Purchase orders read back out of a supplier portal over its OAuth API. This is the
+# only one of the four sources that can be asked the same question twice, which is why
+# the paging arms in the measurement all live on this contract.
+source_id: vendor_orders
+connector: logic_app_http_oauth
+schedule: "30 */6 * * *"
+watermark_column: ordered_at
+target:
+  schema: raw
+  table: vendor_orders
+primary_key: [order_no, order_line]
+required: [order_no, order_line, ordered_at, supplier_id, item_code, order_qty]
+columns:
+  - name: order_no
+    type: string
+  - name: order_line
+    type: identifier
+  - name: ordered_at
+    type: timestamp
+  - name: supplier_id
+    type: string
+  - name: item_code
+    type: string
+  - name: order_qty
+    type: number
+    unit: lb
+    unit_note: ordered weight, and the portal reports it in pounds like the invoices do
+    range: [0, 2000]
+  - name: order_value
+    type: number
+    unit: usd
+    range: [0, 100000]
