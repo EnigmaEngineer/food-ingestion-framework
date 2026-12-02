@@ -55,3 +55,25 @@ variable "log_retention_days" {
     error_message = "Thirty days is the floor for reading a failed load after a weekend."
   }
 }
+
+variable "sftp_credential_secret_name" {
+  description = "Key Vault secret holding the SFTP private key for the point of sale drops"
+  type        = string
+  default     = "sftp-pos-private-key"
+}
+
+variable "portal_client_secret_name" {
+  description = "Key Vault secret holding the client secret for the supplier portal OAuth app"
+  type        = string
+  default     = "portal-oauth-client-secret"
+}
+
+variable "portal_token_url" {
+  description = "Token endpoint of the supplier portal the vendor order workflow authenticates against"
+  type        = string
+}
+
+variable "portal_orders_url" {
+  description = "Paged purchase order endpoint on the supplier portal"
+  type        = string
+}

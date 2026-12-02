@@ -1,0 +1,245 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "portal_token_url": {
+        "type": "String",
+        "defaultValue": ""
+      },
+      "portal_orders_url": {
+        "type": "String",
+        "defaultValue": ""
+      }
+    },
+    "triggers": {
+      "every_six_hours": {
+        "type": "Recurrence",
+        "recurrence": {
+          "frequency": "Hour",
+          "interval": 6
+        }
+      }
+    },
+    "actions": {
+      "read_client_secret": {
+        "type": "Http",
+        "runAfter": {},
+        "inputs": {
+          "method": "GET",
+          "uri": "@{concat(appsetting('KEY_VAULT_URI'), 'secrets/', appsetting('PORTAL_CLIENT_SECRET_NAME'), '?api-version=7.4')}",
+          "authentication": {
+            "type": "ManagedServiceIdentity",
+            "audience": "https://vault.azure.net"
+          }
+        },
+        "runtimeConfiguration": {
+          "secureData": {
+            "properties": [
+              "outputs"
+            ]
+          }
+        }
+      },
+      "get_token": {
+        "type": "Http",
+        "runAfter": {
+          "read_client_secret": [
+            "Succeeded"
+          ]
+        },
+        "inputs": {
+          "method": "POST",
+          "uri": "@parameters('portal_token_url')",
+          "headers": {
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          "body": "grant_type=client_credentials&scope=orders.read&client_secret=@{body('read_client_secret')?['value']}"
+        },
+        "runtimeConfiguration": {
+          "secureData": {
+            "properties": [
+              "inputs",
+              "outputs"
+            ]
+          }
+        }
+      },
+      "initialise_cursor": {
+        "type": "InitializeVariable",
+        "runAfter": {
+          "get_token": [
+            "Succeeded"
+          ]
+        },
+        "inputs": {
+          "variables": [
+            {
+              "name": "cursor",
+              "type": "String",
+              "value": ""
+            }
+          ]
+        }
+      },
+      "initialise_page_count": {
+        "type": "InitializeVariable",
+        "runAfter": {
+          "initialise_cursor": [
+            "Succeeded"
+          ]
+        },
+        "inputs": {
+          "variables": [
+            {
+              "name": "pages_read",
+              "type": "Integer",
+              "value": 0
+            }
+          ]
+        }
+      },
+      "initialise_declared_total": {
+        "type": "InitializeVariable",
+        "runAfter": {
+          "initialise_page_count": [
+            "Succeeded"
+          ]
+        },
+        "inputs": {
+          "variables": [
+            {
+              "name": "declared_rows",
+              "type": "Integer",
+              "value": -1
+            }
+          ]
+        }
+      },
+      "walk_the_cursor": {
+        "type": "Until",
+        "runAfter": {
+          "initialise_declared_total": [
+            "Succeeded"
+          ]
+        },
+        "expression": "@or(equals(variables('cursor'), ''), greaterOrEquals(variables('pages_read'), 20))",
+        "limit": {
+          "count": 20,
+          "timeout": "PT15M"
+        },
+        "actions": {
+          "get_page": {
+            "type": "Http",
+            "runAfter": {},
+            "inputs": {
+              "method": "GET",
+              "uri": "@{if(equals(variables('cursor'), ''), parameters('portal_orders_url'), concat(parameters('portal_orders_url'), '?cursor=', variables('cursor')))}",
+              "headers": {
+                "Authorization": "@{concat('Bearer ', body('get_token')?['access_token'])}"
+              }
+            },
+            "runtimeConfiguration": {
+              "secureData": {
+                "properties": [
+                  "inputs"
+                ]
+              }
+            }
+          },
+          "capture_declared_rows": {
+            "type": "SetVariable",
+            "runAfter": {
+              "get_page": [
+                "Succeeded"
+              ]
+            },
+            "inputs": {
+              "name": "declared_rows",
+              "value": "@if(equals(variables('declared_rows'), -1), coalesce(body('get_page')?['total'], -1), variables('declared_rows'))"
+            }
+          },
+          "put_page_blob": {
+            "type": "Http",
+            "runAfter": {
+              "capture_declared_rows": [
+                "Succeeded"
+              ]
+            },
+            "inputs": {
+              "method": "PUT",
+              "uri": "@{concat(appsetting('LAKE_FILESYSTEM_URL'), '/vendor_orders/', formatDateTime(utcNow(), 'yyyy/MM/dd'), '/page-', string(variables('pages_read')), '.json')}",
+              "headers": {
+                "x-ms-blob-type": "BlockBlob"
+              },
+              "body": "@body('get_page')",
+              "authentication": {
+                "type": "ManagedServiceIdentity",
+                "audience": "https://storage.azure.com/"
+              }
+            }
+          },
+          "advance_cursor": {
+            "type": "SetVariable",
+            "runAfter": {
+              "put_page_blob": [
+                "Succeeded"
+              ]
+            },
+            "inputs": {
+              "name": "cursor",
+              "value": "@coalesce(body('get_page')?['next'], '')"
+            }
+          },
+          "count_page": {
+            "type": "IncrementVariable",
+            "runAfter": {
+              "advance_cursor": [
+                "Succeeded"
+              ]
+            },
+            "inputs": {
+              "name": "pages_read",
+              "value": 1
+            }
+          }
+        }
+      },
+      "record_declaration": {
+        "type": "Http",
+        "runAfter": {
+          "walk_the_cursor": [
+            "Succeeded"
+          ]
+        },
+        "inputs": {
+          "method": "PUT",
+          "uri": "@{concat(appsetting('LAKE_FILESYSTEM_URL'), '/_control/', appsetting('SOURCE_ID'), '/run-', workflow()['run']['name'], '.json')}",
+          "headers": {
+            "x-ms-blob-type": "BlockBlob"
+          },
+          "body": {
+            "source_id": "@{appsetting('SOURCE_ID')}",
+            "run_id": "@{workflow()['run']['name']}",
+            "declared_rows": "@variables('declared_rows')",
+            "pages_read": "@variables('pages_read')",
+            "transport": "oauth_api"
+          },
+          "authentication": {
+            "type": "ManagedServiceIdentity",
+            "audience": "https://storage.azure.com/"
+          }
+        }
+      }
+    }
+  },
+  "notes": [
+    "The envelope total is captured from the first page only and written beside the pages. That placement is the point. A figure fixed before the walk starts is the one thing a paging bug cannot move, and it is what lets the loader see a page boundary repeating itself.",
+    "declared_rows starts at minus one rather than at zero, so a portal answering a genuinely empty result set is told apart from a portal that answered no total at all.",
+    "pages_read is written beside the declaration because a run that stopped at the page cap looks exactly like a run that finished, and the page count is the only thing in the record that separates them.",
+    "secureData is set on the two actions that touch the secret and the token. Without it both land in the run history in clear text and the run history is readable by anybody with reader on the resource.",
+    "The Until carries both a count and a timeout. A cursor that keeps pointing at itself otherwise runs until the Logic App's own ninety day ceiling.",
+    "TODO: apply needs the Azure trust from cloud-ids.md and the portal token and orders URLs, which are variables with no defaults. No credential is read or stored by this repository.",
+    "secureData is set per side rather than on both. get_token sends the client secret and answers with a token, so it hides both. read_client_secret sends only a URI and answers with the secret, so it hides its outputs. get_page sends the bearer token in a header and answers with purchase orders, so it hides its inputs and leaves the page readable. a_secret_bearing_action_leaves_its_run_history_readable in ingest/infra_rules.py found get_page unsecured on the first run of that rule against this file."
+  ]
+}

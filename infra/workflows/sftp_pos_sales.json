@@ -1,0 +1,99 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "$connections": { "type": "Object", "defaultValue": {} }
+    },
+    "triggers": {
+      "every_four_hours": {
+        "type": "Recurrence",
+        "recurrence": { "frequency": "Hour", "interval": 4 }
+      }
+    },
+    "actions": {
+      "list_drop_folder": {
+        "type": "ApiConnection",
+        "runAfter": {},
+        "inputs": {
+          "host": { "connection": { "name": "@parameters('$connections')['sftpwithssh']['connectionId']" } },
+          "method": "get",
+          "path": "/datasets/default/folders/@{encodeURIComponent('/pos/incoming')}"
+        }
+      },
+      "for_each_file": {
+        "type": "Foreach",
+        "runAfter": { "list_drop_folder": ["Succeeded"] },
+        "foreach": "@body('list_drop_folder')",
+        "actions": {
+          "get_file_content": {
+            "type": "ApiConnection",
+            "runAfter": {},
+            "inputs": {
+              "host": { "connection": { "name": "@parameters('$connections')['sftpwithssh']['connectionId']" } },
+              "method": "get",
+              "path": "/datasets/default/files/@{encodeURIComponent(items('for_each_file')?['Path'])}/content"
+            }
+          },
+          "put_raw_blob": {
+            "type": "Http",
+            "runAfter": { "get_file_content": ["Succeeded"] },
+            "inputs": {
+              "method": "PUT",
+              "uri": "@{concat(appsetting('LAKE_FILESYSTEM_URL'), '/pos_sales/', formatDateTime(utcNow(), 'yyyy/MM/dd'), '/', items('for_each_file')?['Name'])}",
+              "headers": { "x-ms-blob-type": "BlockBlob" },
+              "body": "@body('get_file_content')",
+              "authentication": { "type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/" }
+            }
+          },
+          "archive_file": {
+            "type": "ApiConnection",
+            "runAfter": { "put_raw_blob": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "name": "@parameters('$connections')['sftpwithssh']['connectionId']" } },
+              "method": "post",
+              "path": "/datasets/default/copyFile",
+              "queries": {
+                "source": "@items('for_each_file')?['Path']",
+                "destination": "@{concat('/pos/archive/', items('for_each_file')?['Name'])}",
+                "overwrite": false
+              }
+            }
+          },
+          "delete_after_archive": {
+            "type": "ApiConnection",
+            "runAfter": { "archive_file": ["Succeeded"] },
+            "inputs": {
+              "host": { "connection": { "name": "@parameters('$connections')['sftpwithssh']['connectionId']" } },
+              "method": "delete",
+              "path": "/datasets/default/files/@{encodeURIComponent(items('for_each_file')?['Path'])}"
+            }
+          }
+        },
+        "runtimeConfiguration": { "concurrency": { "repetitions": 1 } }
+      },
+      "record_run": {
+        "type": "Http",
+        "runAfter": { "for_each_file": ["Succeeded", "Failed", "Skipped"] },
+        "inputs": {
+          "method": "POST",
+          "uri": "@{concat(appsetting('LAKE_FILESYSTEM_URL'), '/_control/', appsetting('SOURCE_ID'), '/run-', workflow()['run']['name'], '.json')}",
+          "headers": { "x-ms-blob-type": "BlockBlob" },
+          "body": {
+            "source_id": "@{appsetting('SOURCE_ID')}",
+            "run_id": "@{workflow()['run']['name']}",
+            "files_seen": "@length(body('list_drop_folder'))",
+            "transport": "sftp"
+          },
+          "authentication": { "type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/" }
+        }
+      }
+    }
+  },
+  "notes": [
+    "The archive copy runs before the delete and the delete runs only on a successful archive. A delete that runs on completion rather than on success is how a drop is lost between the server and the lake.",
+    "overwrite is false on the archive so a file redelivered under a name already archived fails the copy rather than replacing the earlier one. The redelivery still reaches the lake and the connector measurement says what the reconciliation does about that.",
+    "Concurrency on the loop is one. Several files for one store landing at once would otherwise race on the same archive name.",
+    "TODO: the SFTP connection itself needs the Azure trust from cloud-ids.md. The private key is a Key Vault reference named by SFTP_SECRET_NAME and never a value in this file."
+  ]
+}

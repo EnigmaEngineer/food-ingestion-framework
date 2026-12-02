@@ -1,0 +1,99 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "$connections": { "type": "Object", "defaultValue": {} }
+    },
+    "triggers": {
+      "when_a_new_email_arrives": {
+        "type": "ApiConnectionNotification",
+        "inputs": {
+          "host": { "connection": { "name": "@parameters('$connections')['office365']['connectionId']" } },
+          "fetch": {
+            "method": "get",
+            "pathTemplate": { "template": "/v3/Mail/OnNewEmail" },
+            "queries": {
+              "folderPath": "Inbox/invoices",
+              "hasAttachments": true,
+              "includeAttachments": true,
+              "importance": "Any"
+            }
+          },
+          "subscribe": {
+            "method": "post",
+            "pathTemplate": { "template": "/GraphMailSubscriptionPoke/$subscriptions" },
+            "queries": { "folderPath": "Inbox/invoices" }
+          }
+        },
+        "splitOn": "@triggerBody()?['value']"
+      }
+    },
+    "actions": {
+      "guard_already_seen": {
+        "type": "Http",
+        "runAfter": {},
+        "inputs": {
+          "method": "GET",
+          "uri": "@{concat(appsetting('LAKE_FILESYSTEM_URL'), '/_seen/', appsetting('SOURCE_ID'), '/', triggerBody()?['internetMessageId'], '.marker')}",
+          "authentication": { "type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/" }
+        }
+      },
+      "branch_on_marker": {
+        "type": "Switch",
+        "runAfter": { "guard_already_seen": ["Succeeded", "Failed"] },
+        "expression": "@outputs('guard_already_seen')['statusCode']",
+        "cases": {
+          "already_processed": {
+            "case": 200,
+            "actions": {
+              "skip_duplicate": {
+                "type": "Compose",
+                "inputs": "@{concat('message ', triggerBody()?[''internetMessageId''], ' already has a marker, skipping')}"
+              }
+            }
+          }
+        },
+        "default": {
+          "actions": {
+            "for_each_attachment": {
+              "type": "Foreach",
+              "foreach": "@triggerBody()?['attachments']",
+              "actions": {
+                "put_attachment_blob": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "PUT",
+                    "uri": "@{concat(appsetting('LAKE_FILESYSTEM_URL'), '/supplier_invoices/', formatDateTime(utcNow(), 'yyyy/MM/dd'), '/', triggerBody()?['internetMessageId'], '-', items('for_each_attachment')?['name'])}",
+                    "headers": { "x-ms-blob-type": "BlockBlob" },
+                    "body": "@base64ToBinary(items('for_each_attachment')?['contentBytes'])",
+                    "authentication": { "type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/" }
+                  }
+                }
+              },
+              "runtimeConfiguration": { "concurrency": { "repetitions": 1 } }
+            },
+            "write_marker": {
+              "type": "Http",
+              "runAfter": { "for_each_attachment": ["Succeeded"] },
+              "inputs": {
+                "method": "PUT",
+                "uri": "@{concat(appsetting('LAKE_FILESYSTEM_URL'), '/_seen/', appsetting('SOURCE_ID'), '/', triggerBody()?['internetMessageId'], '.marker')}",
+                "headers": { "x-ms-blob-type": "BlockBlob" },
+                "body": "@{workflow()['run']['name']}",
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "notes": [
+    "The marker is written after the attachments land and never before. A marker written first turns a failed blob write into a message nothing will ever pick up again.",
+    "The marker is keyed on internetMessageId rather than on the subject or the attachment name. A supplier sending the same file twice under two subjects is two messages and gets loaded twice, which is the arm the connector measurement calls mailbox.redelivered.",
+    "This guard is the only reason the at least once mailbox trigger is survivable, and it is a uniqueness constraint rather than a reconciliation. The measurement shows why the reconciliation cannot stand in for it.",
+    "splitOn gives one run per message, so a batch of five invoice mails is five runs and five markers.",
+    "TODO: the Office 365 connection needs the Azure trust from cloud-ids.md and a mailbox the CI app is granted on. No credential is read here."
+  ]
+}
