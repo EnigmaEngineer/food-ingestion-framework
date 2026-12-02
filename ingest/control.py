@@ -44,10 +44,19 @@ CREATE TABLE IF NOT EXISTS load_audit (
     control_column    TEXT,
     control_source    REAL,
     control_target    REAL,
+    control_basis     TEXT,
     verdict           TEXT NOT NULL,
     high_watermark    TEXT
 );
 """
+
+# control_basis matters more than it looks. A watermark load puts a number in
+# control_source that came back from a query against the source table. An SFTP or
+# mailbox load puts a number in the same column that the supplier wrote at the bottom of
+# its own file. Those are not the same evidence and an audit that cannot tell them apart
+# invites somebody to read a reconciled load as proof the source agrees, when the only
+# thing that agrees is the payload with itself.
+CONTROL_BASES = ("queried", "declared", "none")
 
 CONNECT_KINDS = ("logic_app", "data_factory", "http_public")
 
@@ -56,7 +65,23 @@ def open_control(path=":memory:"):
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _add_control_basis(conn)
     return conn
+
+
+def _add_control_basis(conn):
+    """Add control_basis to a load_audit created before the column existed.
+
+    CREATE TABLE IF NOT EXISTS does nothing to a table that already exists, so a
+    control.db left on disk by an earlier run keeps the old nine columns and every
+    insert naming the new one fails. The file is gitignored and a developer would hit
+    this and not a reviewer, which is exactly the kind of break that gets diagnosed as
+    the code being wrong.
+    """
+    have = {row["name"] for row in conn.execute("PRAGMA table_info(load_audit)")}
+    if "control_basis" not in have:
+        conn.execute("ALTER TABLE load_audit ADD COLUMN control_basis TEXT")
+        conn.commit()
 
 
 def register_source(conn, doc, contract_path):
@@ -115,8 +140,8 @@ def record_load(conn, source_id, counts, control=None, high_watermark=None):
     control = control or {}
     cur = conn.execute(
         "INSERT INTO load_audit (source_id, rows_read, rows_loaded, rows_quarantined,"
-        " control_column, control_source, control_target, verdict, high_watermark)"
-        " VALUES (?,?,?,?,?,?,?,?,?)",
+        " control_column, control_source, control_target, control_basis, verdict,"
+        " high_watermark) VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
             source_id,
             counts["rows_total"],
@@ -125,6 +150,7 @@ def record_load(conn, source_id, counts, control=None, high_watermark=None):
             control.get("column"),
             control.get("source"),
             control.get("target"),
+            control.get("basis", "queried" if control.get("source") is not None else "none"),
             counts["verdict"],
             high_watermark,
         ),
@@ -158,21 +184,27 @@ def reconciliation_variance(conn, source_id):
 
     Returned per load rather than summed, because two loads out by equal and opposite
     amounts are two problems and a sum of zero would report none.
+
+    The basis comes back with the variance. A variance of zero against a queried source
+    and a variance of zero against the payload's own trailer are worth different amounts
+    and a caller that cannot see which it got will treat them alike.
     """
     rows = conn.execute(
-        "SELECT load_id, control_source, control_target FROM load_audit"
+        "SELECT load_id, control_source, control_target, control_basis FROM load_audit"
         " WHERE source_id = ? ORDER BY load_id",
         (source_id,),
     )
     out = []
     for r in rows:
+        basis = r["control_basis"]
         if r["control_source"] is None or r["control_target"] is None:
-            out.append({"load_id": r["load_id"], "variance": None})
+            out.append({"load_id": r["load_id"], "variance": None, "basis": basis})
         else:
             out.append(
                 {
                     "load_id": r["load_id"],
                     "variance": round(r["control_target"] - r["control_source"], 6),
+                    "basis": basis,
                 }
             )
     return out

@@ -7,7 +7,17 @@ moves them here.
 
 import pytest
 
-from ingest import checks, control, generate, loader, source_db, transport
+from ingest import (
+    arrivals,
+    checks,
+    connectors,
+    control,
+    generate,
+    loader,
+    payloads,
+    source_db,
+    transport,
+)
 
 KG_PER_LB = 2.2046226218487757
 
@@ -409,3 +419,190 @@ def test_the_audited_total_is_rounded_where_the_stored_value_is_not(doc, invoice
     gap = loader.closed_window_gap(src, ctl, doc, "quantity")
     assert gap["audited_target_total"] == round(stored, 6)
     assert gap["audited_target_total"] != round(stored, 7)
+
+
+class TestLoadArrival:
+    """The declared basis path, which is the one with no source to query.
+
+    The two checks worth reading are the redelivery pair. They assert that the
+    reconciliation comes back true on a doubled batch, which is not a bug being pinned
+    in place. It is the limit of the mechanism and the README publishes it, so a change
+    that quietly made it look caught would also make the README wrong.
+    """
+
+    COLUMNS = (
+        "invoice_no", "invoice_line", "invoiced_at", "supplier_id", "item_code",
+        "quantity", "quantity_unit", "unit_price", "extended_cost",
+    )
+    NUMERIC = frozenset({"quantity", "unit_price", "extended_cost"})
+
+    @pytest.fixture
+    def doc(self, contracts):
+        return contracts["supplier_invoices"]
+
+    @pytest.fixture
+    def rows(self):
+        return generate.supplier_invoices(days=3)
+
+    @pytest.fixture
+    def ctl(self, doc):
+        conn = control.open_control(":memory:")
+        control.register_source(conn, doc, "contracts/supplier_invoices.yaml")
+        yield conn
+        conn.close()
+
+    @pytest.fixture
+    def drop(self, rows):
+        return payloads.sftp_file(rows, self.COLUMNS, "extended_cost")
+
+    def read(self, text):
+        return connectors.read_sftp_drop(text, numeric=self.NUMERIC)
+
+    def test_a_clean_file_reconciles_against_its_own_trailer(self, ctl, doc, drop, rows):
+        out = loader.load_arrival(ctl, doc, self.read(drop), "extended_cost")
+        assert out["basis"] == "declared"
+        assert out["rows_arrived"] == len(rows)
+        assert out["row_count_variance"] == 0
+        assert out["variance_on_arrival"] == 0.0
+        assert out["reconciled"] is True
+        assert out["verdict"] == "pass"
+
+    def test_a_clean_file_advances_the_watermark(self, ctl, doc, drop):
+        out = loader.load_arrival(ctl, doc, self.read(drop), "extended_cost")
+        assert out["watermark_read"] is None
+        assert out["watermark_after"] == out["watermark_recorded"]
+
+    def test_a_lost_line_moves_the_count_and_the_sum_against_the_trailer(self, ctl, doc, drop):
+        out = loader.load_arrival(ctl, doc, self.read(arrivals.lose_one_line(drop, 1)), "extended_cost")
+        assert out["row_count_variance"] == -1
+        assert out["variance_on_arrival"] < 0
+        assert out["reconciled"] is False
+        assert out["verdict"] == "break"
+
+    def test_a_broken_load_does_not_advance_the_watermark(self, ctl, doc, drop):
+        out = loader.load_arrival(ctl, doc, self.read(arrivals.lose_one_line(drop, 1)), "extended_cost")
+        assert out["watermark_recorded"] is not None
+        assert out["watermark_after"] is None
+
+    def test_a_redelivered_file_reconciles_to_zero_on_both_numbers(self, ctl, doc, drop, rows):
+        """The finding, as a check. Both sides doubled and the variance is exactly zero."""
+        merged = connectors.merge([self.read(t) for t in arrivals.redeliver(drop)])
+        out = loader.load_arrival(ctl, doc, merged, "extended_cost")
+        assert out["rows_arrived"] == 2 * len(rows)
+        assert out["declared_rows"] == 2 * len(rows)
+        assert out["row_count_variance"] == 0
+        assert out["variance_on_arrival"] == 0.0
+        assert out["reconciled"] is True
+
+    def test_the_key_check_is_the_only_thing_that_breaks_a_redelivered_file(self, ctl, doc, drop, rows):
+        merged = connectors.merge([self.read(t) for t in arrivals.redeliver(drop)])
+        out = loader.load_arrival(ctl, doc, merged, "extended_cost")
+        assert out["verdict"] == "break"
+        assert out["findings_by_kind"] == {"duplicate_key": len(rows)}
+        assert out["rows_landed"] == len(rows)
+
+    def test_a_duplication_below_the_declared_scope_is_seen_by_the_arithmetic(self, ctl, doc, rows):
+        """The contrast that makes the finding about scope rather than about duplication."""
+        message = payloads.mailbox_message(rows, self.COLUMNS, "extended_cost", parts=3)
+        quoted = connectors.read_mailbox_attachment(
+            arrivals.quote_attachment_in_reply(message), numeric=self.NUMERIC
+        )
+        out = loader.load_arrival(ctl, doc, quoted, "extended_cost")
+        assert out["row_count_variance"] > 0
+        assert out["variance_on_arrival"] > 0
+        assert out["reconciled"] is False
+
+    def test_a_batch_with_no_declaration_breaks_and_records_the_basis(self, ctl, doc, rows):
+        message = payloads.mailbox_message(rows, self.COLUMNS, "extended_cost")
+        silent = connectors.read_mailbox_attachment(
+            arrivals.strip_declaration(message), numeric=self.NUMERIC
+        )
+        out = loader.load_arrival(ctl, doc, silent, "extended_cost")
+        assert out["basis"] == "none"
+        assert out["variance_on_arrival"] is None
+        assert out["reconciled"] is False
+        assert out["verdict"] == "break"
+
+    def test_an_undeclared_batch_can_be_let_through_and_still_says_so(self, ctl, doc, rows):
+        """require_declaration off is the lenient pipeline and the basis still records it.
+
+        This is the arrangement the default refuses, and the reason to keep it reachable
+        is that the audit row it writes is the thing worth looking at: a null variance
+        sitting under a basis of none, rather than under a basis that means reconciled.
+        """
+        message = payloads.mailbox_message(rows, self.COLUMNS, "extended_cost")
+        silent = connectors.read_mailbox_attachment(
+            arrivals.strip_declaration(message), numeric=self.NUMERIC
+        )
+        out = loader.load_arrival(
+            ctl, doc, silent, "extended_cost", require_declaration=False
+        )
+        assert out["reconciled"] is True
+        assert out["verdict"] == "pass"
+        assert out["basis"] == "none"
+        audited = control.load_audit_rows(ctl, doc["source_id"])[-1]
+        assert audited["control_basis"] == "none"
+        assert audited["control_source"] is None
+
+    def test_the_audit_row_records_the_basis_beside_the_two_totals(self, ctl, doc, drop):
+        loader.load_arrival(ctl, doc, self.read(drop), "extended_cost")
+        row = control.load_audit_rows(ctl, doc["source_id"])[-1]
+        assert row["control_basis"] == "declared"
+        assert row["control_source"] is not None
+        assert row["control_target"] is not None
+
+    def test_the_quarantine_variance_is_reported_separately(self, ctl, doc, drop, rows):
+        """Two figures, because the quarantine and the declaration can disagree."""
+        merged = connectors.merge([self.read(t) for t in arrivals.redeliver(drop)])
+        out = loader.load_arrival(ctl, doc, merged, "extended_cost")
+        assert out["variance_on_arrival"] == 0.0
+        assert out["variance_after_quarantine"] < 0
+
+    def test_an_empty_arrival_records_no_watermark(self, ctl, doc):
+        empty = connectors.Arrival([], declared={"rows": 0, "total": 0.0, "column": "extended_cost"})
+        out = loader.load_arrival(ctl, doc, empty, "extended_cost")
+        assert out["watermark_recorded"] is None
+        assert out["rows_arrived"] == 0
+
+    def test_a_lost_row_worth_nothing_moves_the_count_and_not_the_sum(self, ctl, doc, rows):
+        """Why `reconciled` reads both numbers and not whichever one moved.
+
+        A mutation pass turned the `and` into an `or` and survived every arm in the
+        measurement, because every defect there moves the count and the sum together.
+        The case that separates them is a lost row whose control value is zero: the
+        trailer's total still agrees to the cent and one row is gone. Reconciling on
+        the sum alone would call that clean.
+        """
+        batch = [dict(r) for r in rows]
+        batch[3]["extended_cost"] = 0.0
+        text = payloads.sftp_file(batch, self.COLUMNS, "extended_cost")
+        arrival = self.read(arrivals.lose_one_line(text, 3))
+        out = loader.load_arrival(ctl, doc, arrival, "extended_cost")
+        assert out["variance_on_arrival"] == 0.0
+        assert out["row_count_variance"] == -1
+        assert out["reconciled"] is False
+        assert out["verdict"] == "break"
+
+    def test_a_variance_of_exactly_the_tolerance_reconciles(self, ctl, doc, rows):
+        """The bound is inclusive, which is what a tolerance means.
+
+        `<=` against `<` is separated only at exactly this value and nothing in the
+        measurement lands there, so the boundary was a decision nobody had written down.
+        """
+        arrival = connectors.read_sftp_drop(
+            payloads.sftp_file(rows, self.COLUMNS, "extended_cost"), numeric=self.NUMERIC
+        )
+        total = round(sum(r["extended_cost"] for r in arrival.rows), 6)
+        arrival.declared = dict(arrival.declared, total=total - loader.TOLERANCE)
+        out = loader.load_arrival(ctl, doc, arrival, "extended_cost")
+        assert out["variance_on_arrival"] == loader.TOLERANCE
+        assert out["reconciled"] is True
+
+    def test_a_variance_one_cent_past_the_tolerance_does_not(self, ctl, doc, rows):
+        arrival = connectors.read_sftp_drop(
+            payloads.sftp_file(rows, self.COLUMNS, "extended_cost"), numeric=self.NUMERIC
+        )
+        total = round(sum(r["extended_cost"] for r in arrival.rows), 6)
+        arrival.declared = dict(arrival.declared, total=total - 0.01)
+        out = loader.load_arrival(ctl, doc, arrival, "extended_cost")
+        assert out["reconciled"] is False

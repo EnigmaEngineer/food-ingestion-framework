@@ -124,3 +124,103 @@ def test_the_variance_is_rounded_to_six_places():
     conn = fresh()
     control.record_load(conn, "pos_sales", PASSED, {"column": "q", "source": 0.0, "target": 1.0 / 3.0})
     assert control.reconciliation_variance(conn, "pos_sales")[0]["variance"] == 0.333333
+
+
+def test_the_basis_column_defaults_from_whether_a_source_total_was_given():
+    """A caller that says nothing still gets a basis, because a null would be read as zero.
+
+    queried is the default when a source total is present, which keeps every watermark
+    load's audit row describing itself correctly without load_once having to be edited.
+    """
+    conn = control.open_control(":memory:")
+    control.register_source(conn, DOC, "contracts/x.yaml")
+    counts = {"rows_total": 3, "rows_flagged": 0, "verdict": "pass"}
+    control.record_load(conn, DOC["source_id"], counts, {"column": "q", "source": 1.0, "target": 1.0})
+    control.record_load(conn, DOC["source_id"], counts, {"column": "q"})
+    rows = control.load_audit_rows(conn, DOC["source_id"])
+    assert rows[0]["control_basis"] == "queried"
+    assert rows[1]["control_basis"] == "none"
+
+
+def test_an_explicit_basis_is_written_as_given():
+    conn = control.open_control(":memory:")
+    control.register_source(conn, DOC, "contracts/x.yaml")
+    counts = {"rows_total": 1, "rows_flagged": 0, "verdict": "pass"}
+    control.record_load(
+        conn, DOC["source_id"], counts,
+        {"column": "q", "source": 2.0, "target": 2.0, "basis": "declared"},
+    )
+    assert control.load_audit_rows(conn, DOC["source_id"])[0]["control_basis"] == "declared"
+
+
+def test_the_variance_comes_back_with_the_basis_that_produced_it():
+    """Two zeroes from two kinds of evidence, and the caller can tell them apart."""
+    conn = control.open_control(":memory:")
+    control.register_source(conn, DOC, "contracts/x.yaml")
+    counts = {"rows_total": 1, "rows_flagged": 0, "verdict": "pass"}
+    control.record_load(
+        conn, DOC["source_id"], counts,
+        {"column": "q", "source": 5.0, "target": 5.0, "basis": "queried"},
+    )
+    control.record_load(
+        conn, DOC["source_id"], counts,
+        {"column": "q", "source": 5.0, "target": 5.0, "basis": "declared"},
+    )
+    out = control.reconciliation_variance(conn, DOC["source_id"])
+    assert [r["variance"] for r in out] == [0.0, 0.0]
+    assert [r["basis"] for r in out] == ["queried", "declared"]
+
+
+def test_a_control_table_written_before_the_basis_column_is_migrated(tmp_path):
+    """The column is added to a file that already exists, not only to a fresh one.
+
+    CREATE TABLE IF NOT EXISTS does nothing to an existing table, so without the
+    migration a control.db left on disk by an earlier run takes the old nine columns
+    into every insert and fails. The old schema is written here by hand rather than
+    checked out, because the point is the shape and not the history.
+    """
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(str(path))
+    old.executescript(
+        """
+        CREATE TABLE sources (
+            source_id TEXT PRIMARY KEY, connector TEXT NOT NULL, schedule TEXT NOT NULL,
+            watermark_column TEXT NOT NULL, target_schema TEXT NOT NULL,
+            target_table TEXT NOT NULL, contract_path TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE watermarks (
+            source_id TEXT PRIMARY KEY, last_watermark TEXT, last_load_id INTEGER);
+        CREATE TABLE load_audit (
+            load_id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT NOT NULL,
+            rows_read INTEGER NOT NULL, rows_loaded INTEGER NOT NULL,
+            rows_quarantined INTEGER NOT NULL, control_column TEXT,
+            control_source REAL, control_target REAL, verdict TEXT NOT NULL,
+            high_watermark TEXT);
+        """
+    )
+    old.commit()
+    old.close()
+
+    conn = control.open_control(str(path))
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(load_audit)")}
+    assert "control_basis" in have
+    control.register_source(conn, DOC, "contracts/x.yaml")
+    control.record_load(
+        conn, DOC["source_id"],
+        {"rows_total": 1, "rows_flagged": 0, "verdict": "pass"},
+        {"column": "q", "source": 1.0, "target": 1.0, "basis": "declared"},
+    )
+    assert control.load_audit_rows(conn, DOC["source_id"])[0]["control_basis"] == "declared"
+    conn.close()
+
+
+def test_opening_a_control_table_twice_does_not_add_the_column_twice(tmp_path):
+    """ALTER TABLE ADD COLUMN raises on a column that is already there."""
+    path = str(tmp_path / "twice.db")
+    control.open_control(path).close()
+    conn = control.open_control(path)
+    names = [r["name"] for r in conn.execute("PRAGMA table_info(load_audit)")]
+    assert names.count("control_basis") == 1
+    conn.close()

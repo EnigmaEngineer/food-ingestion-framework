@@ -183,3 +183,109 @@ def closed_window_gap(source, ctl, doc, control_column):
         "gap_rows": audited_rows - src["rows"],
         "gap_total": round(audited_total - src["total"], 6),
     }
+
+
+def load_arrival(
+    ctl,
+    doc,
+    arrival,
+    control_column,
+    require_declaration=True,
+    gate_on_reconciliation=True,
+):
+    """Load a batch that has no source left to query, against its own declaration.
+
+    load_once above asks the source for its count and sum. An SFTP file and a mail
+    attachment cannot be asked, so the only control total available is the one the
+    supplier wrote into the payload. Everything else about the load is the same: the
+    rows are graded against the contract, the quarantine is the quarantine, the audit
+    takes a row.
+
+    require_declaration is the decision in here worth arguing about. A batch with no
+    claim attached reconciles against nothing, and the tempting behaviour is to pass it
+    and record a null variance. That reads in the audit exactly like a load that
+    reconciled, which is how a supplier dropping its trailer becomes invisible for
+    months. So the default is to break, and the audit records the basis as none so
+    nobody has to infer it from a null.
+
+    The watermark still comes from the delivered batch, which is what load_once does and
+    for the same reason. A file whose tail was cut must not advance a watermark past
+    rows that were in the tail.
+
+    One limit of this reconciliation is worth stating where somebody will read it. It
+    compares a batch against a figure that travelled with the batch. Duplicate the
+    whole payload and both sides double, the equation balances, and reconciled comes
+    back true on a load that is twice what it should be. No arithmetic over these two
+    numbers can see that. What sees it is the uniqueness constraint in checks.py, which
+    is a different kind of check and is the only reason this is caught at all. The
+    measurement arm is sftp.redelivered and it reconciles to zero while flagging every
+    repeated key.
+    """
+    watermark_column = doc["watermark_column"]
+    source_id = doc["source_id"]
+    low = control.get_watermark(ctl, source_id)
+
+    rows = arrival.rows
+    verdict = checks.grade_batch(doc, rows)
+    landed = [r for i, r in enumerate(rows) if i not in verdict.rows_flagged]
+    high = max((r[watermark_column] for r in rows), default=None)
+
+    arrived_total = checks.control_total(doc, rows, control_column)
+    landed_total = checks.control_total(doc, landed, control_column)
+
+    declared = arrival.declared
+    basis = "declared" if declared else "none"
+    if declared:
+        variance_total = round(arrived_total["total"] - declared["total"], 6)
+        variance_landed = round(landed_total["total"] - declared["total"], 6)
+        variance_rows = len(rows) - declared["rows"]
+        reconciled = abs(variance_total) <= TOLERANCE and variance_rows == 0
+        declared_total = declared["total"]
+        declared_rows = declared["rows"]
+    else:
+        variance_total = None
+        variance_landed = None
+        variance_rows = None
+        reconciled = not require_declaration
+        declared_total = None
+        declared_rows = None
+
+    counts = dict(verdict.counts)
+    if gate_on_reconciliation and not reconciled:
+        counts["verdict"] = "break"
+
+    load_id = control.record_load(
+        ctl,
+        source_id,
+        counts,
+        {
+            "column": control_column,
+            "source": declared_total,
+            "target": arrived_total["total"],
+            "basis": basis,
+        },
+        high_watermark=high,
+    )
+
+    return {
+        "load_id": load_id,
+        "basis": basis,
+        "scope": arrival.scope,
+        "parts": arrival.parts,
+        "watermark_read": low,
+        "watermark_recorded": high,
+        "watermark_after": control.get_watermark(ctl, source_id),
+        "rows_arrived": len(rows),
+        "rows_landed": len(landed),
+        "rows_quarantined": verdict.counts["rows_flagged"],
+        "findings_by_kind": verdict.counts["by_kind"],
+        "declared_rows": declared_rows,
+        "declared_total": declared_total,
+        "arrived_total": arrived_total["total"],
+        "landed_total": landed_total["total"],
+        "row_count_variance": variance_rows,
+        "variance_on_arrival": variance_total,
+        "variance_after_quarantine": variance_landed,
+        "reconciled": reconciled,
+        "verdict": counts["verdict"],
+    }
