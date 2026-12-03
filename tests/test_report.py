@@ -124,6 +124,51 @@ def expected(m):
             ca["arms_total"], ca["arms_reconciliation_caught"],
             ca["arms_reconciliation_missed"],
             ca["arms_missed_but_flagged_by_key_check"]))
+
+    sl, sf = m["stage_loads"], m["snowflake_configuration"]
+    out.append(
+        "stage loads, a model of COPY INTO and not a Snowflake run, %d rows in a day"
+        " declaring %s" % (sl["source_rows_in_one_day"], sl["declared_total"]))
+    out.append(
+        "  arm                          on_error         load skip fail parsed loaded"
+        "    variance dupk verdict")
+    for a in sl["arms"]:
+        out.append("  %-28s %-16s %4s %4s %4s %6s %6s %11s %4s %s" % (
+            a["arm"], a["on_error"], a["files_loaded"], a["files_skipped"],
+            a["files_failed"], a["rows_parsed"], a["rows_loaded"],
+            "none" if a["variance"] is None else a["variance"],
+            a["duplicate_keys"], a["verdict"]))
+    out.append("  %d arms, %d pass, %d no_op, %d break" % (
+        sl["arms_total"], sl["arms_passing"], sl["arms_no_op"], sl["arms_breaking"]))
+    across, over = sl["second_name_across_two_copies"], sl["overwritten_in_place_across_two_copies"]
+    out.append(
+        "  one COPY carrying the resend too: %d rows loaded, variance %s, %d duplicate"
+        " keys" % (sl["one_copy_rows_loaded"], sl["one_copy_variance"],
+                   sl["one_copy_duplicate_keys"]))
+    out.append(
+        "  the resend on a later COPY: %d copies, %d rows audited, absolute variance %s,"
+        " %d audit rows breaking" % (
+            across["copies"], across["audited_rows_loaded"],
+            across["audited_absolute_variance"], across["audit_rows_reporting_a_break"]))
+    out.append("  and the target holds %d rows over %d distinct keys" % (
+        across["rows_in_target"], across["distinct_keys_in_target"]))
+    out.append(
+        "  a file overwritten in place: %d rows audited over %d distinct keys, %d audit"
+        " rows breaking" % (
+            over["audited_rows_loaded"], over["distinct_keys_in_target"],
+            over["audit_rows_reporting_a_break"]))
+    out.append(
+        "snowflake rules %d of which %d read two collections, %d fully covered, %d"
+        " findings on the committed configuration" % (
+            sf["rules"], sf["rules_reading_two_collections"],
+            sf["rules_with_full_collection_coverage"],
+            sf["findings_on_the_committed_configuration"]))
+    out.append(
+        "snowflake defects %d of which %d planted %d refused %d naming the reason, %d"
+        " trip a second rule" % (
+            sf["defects"], sf["defects_planted"], sf["defects_refused"],
+            sf["defects_naming_the_expected_reason"],
+            sf["defects_that_trip_a_second_rule"]))
     return out
 
 

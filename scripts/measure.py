@@ -41,17 +41,21 @@ from ingest import (  # noqa: E402
     infra_rules,
     loader,
     payloads,
+    snowflake_defects,
+    snowflake_rules,
     source_db,
+    stage_load,
     transport,
     usda,
 )
 
-MEASURED_ON = "2026-12-01"
+MEASURED_ON = "2026-12-02"
 
 CONTRACT_DIR = ROOT / "contracts"
 CAPTURE = ROOT / "fixtures" / "usda-published-7.json"
 INFRA_DIR = ROOT / "infra"
 PIPELINE = INFRA_DIR / "pipelines" / "copy_sql_server_incremental.json"
+SNOWFLAKE_SQL = INFRA_DIR / "snowflake"
 PROBE = ROOT / "measurements" / "usda-probe.json"
 README = ROOT / "README.md"
 
@@ -653,6 +657,300 @@ def azure_configuration_section():
     }
 
 
+STAGE_PREFIX = "supplier_invoices/"
+
+
+def _trailer(doc, rows, control_column):
+    """The declaration a supplier writes at the end of its own file."""
+    total = checks.control_total(doc, rows, control_column)
+    return {"rows": total["rows"], "total": total["total"]}
+
+
+def _stage_arm(label, doc, control_column, build, note):
+    """One COPY, audited, with the stage and the load metadata built by the caller.
+
+    build returns the stage, the metadata and the COPY keyword arguments, because the
+    arms differ in what happened before the COPY as much as in the COPY itself. A
+    redelivery arm needs a previous load in the metadata and a forced arm needs the same
+    history with a different flag.
+    """
+    stage, metadata, kwargs = build()
+    result = stage_load.copy_into(
+        stage, metadata, doc["target"]["table"], prefix=STAGE_PREFIX, **kwargs
+    )
+    ctl = _registered(doc)
+    try:
+        out = stage_load.load_stage_copy(ctl, doc, result, control_column)
+        audited = control.load_audit_rows(ctl, doc["source_id"])[-1]
+    finally:
+        ctl.close()
+    return {
+        "arm": label,
+        "on_error": out["on_error"],
+        "forced": out["forced"],
+        "files_listed": out["files_listed"],
+        "files_loaded": out["files_loaded"],
+        "files_skipped": out["files_skipped"],
+        "files_failed": out["files_failed"],
+        "rows_parsed": out["rows_parsed"],
+        "rows_loaded": out["rows_loaded"],
+        "rows_dropped_by_format": out["rows_dropped_by_format"],
+        "declared_rows": out["declared_rows"],
+        "row_variance": out["row_variance"],
+        "variance": out["variance"],
+        "control_basis": out["control_basis"],
+        "duplicate_keys": out["findings_by_kind"].get("duplicate_key", 0),
+        "verdict": out["verdict"],
+        "audit_verdict": out["audit_verdict"],
+        "audit_files_loaded": audited["files_loaded"],
+        "audit_files_skipped": audited["files_skipped"],
+        "note": note,
+    }
+
+
+def stage_load_section(docs):
+    """What a per load reconciliation can see once a COPY sits in front of it.
+
+    Snowflake is not reachable from here and these arms run against the model in
+    ingest/stage_load.py, which implements three documented behaviours and nothing else.
+    Every figure below is a property of that model and the README says so where it
+    publishes them.
+
+    The result worth reading is the pair of redelivery arms. Load metadata is keyed by a
+    file's path together with its etag, so the same payload written under a second name
+    is a second file and it loads. The reconciliation then sees two declarations summing
+    to the two batches, reports a variance of zero, and the only thing that notices is
+    the uniqueness constraint. That is yesterday's finding about a declaration arriving
+    through the mechanism people believe protects them.
+
+    The second result is smaller and it is the one that changed the audit table. A COPY
+    that loaded nothing because every file was already in load metadata did the right
+    thing. A COPY that loaded nothing with no file skipped is broken. Both wrote a row of
+    zeroes until files_skipped existed.
+    """
+    doc = docs["supplier_invoices"]
+    control_column = "extended_cost"
+    rows = [r for r in generate.supplier_invoices(days=14, seed=23) if r["invoiced_at"][:10] == "2026-10-03"]
+    declared = _trailer(doc, rows, control_column)
+
+    corrected = [dict(r) for r in rows]
+    corrected[0]["extended_cost"] = round(corrected[0]["extended_cost"] + 10.0, 2)
+
+    def one_file():
+        stage = stage_load.Stage()
+        stage.put(stage_load.StagedFile(STAGE_PREFIX + "2026-10-03.csv", rows, declared))
+        return stage, stage_load.LoadMetadata(), {}
+
+    def already_loaded(flags=None, second_path=None, replace_with=None):
+        """A stage whose file has already been through one COPY.
+
+        The first COPY is run and discarded. That is the history the arm needs and it is
+        built by running the real thing rather than by writing the metadata by hand,
+        because a hand written entry would agree with whatever keying this module
+        happens to use.
+        """
+        stage = stage_load.Stage()
+        first = STAGE_PREFIX + "2026-10-03.csv"
+        stage.put(stage_load.StagedFile(first, rows, declared))
+        metadata = stage_load.LoadMetadata()
+        stage_load.copy_into(stage, metadata, doc["target"]["table"], prefix=STAGE_PREFIX)
+        if replace_with is not None:
+            stage.put(
+                stage_load.StagedFile(first, replace_with, _trailer(doc, replace_with, control_column))
+            )
+        if second_path is not None:
+            stage.put(stage_load.StagedFile(second_path, rows, declared))
+        return stage, metadata, flags or {}
+
+    def malformed(count, on_error, extra_clean=False):
+        def build():
+            stage = stage_load.Stage()
+            kept = rows[:-count]
+            stage.put(
+                stage_load.StagedFile(
+                    STAGE_PREFIX + "2026-10-03.csv", kept, declared, malformed=count
+                )
+            )
+            if extra_clean:
+                later = [r for r in generate.supplier_invoices(days=14, seed=23)
+                         if r["invoiced_at"][:10] == "2026-10-04"]
+                stage.put(
+                    stage_load.StagedFile(
+                        STAGE_PREFIX + "2026-10-04.csv", later,
+                        _trailer(doc, later, control_column),
+                    )
+                )
+            return stage, stage_load.LoadMetadata(), {"on_error": on_error}
+
+        return build
+
+    arms = [
+        _stage_arm(
+            "stage.clean", doc, control_column, one_file,
+            "one file, one COPY, nothing in load metadata yet",
+        ),
+        _stage_arm(
+            "stage.same_path_redelivered", doc, control_column,
+            lambda: already_loaded(),
+            "the supplier sent the same file again under the same name",
+        ),
+        _stage_arm(
+            "stage.resend_second_name", doc, control_column,
+            lambda: already_loaded(second_path=STAGE_PREFIX + "2026-10-03-resend.csv"),
+            "the same rows under a second name, which load metadata has never seen",
+        ),
+        _stage_arm(
+            "stage.overwritten_in_place", doc, control_column,
+            lambda: already_loaded(replace_with=corrected),
+            "the supplier corrected one row and overwrote the file at the same path",
+        ),
+        _stage_arm(
+            "stage.forced_reload", doc, control_column,
+            lambda: already_loaded(flags={"force": True}),
+            "FORCE on a path already in load metadata",
+        ),
+        _stage_arm(
+            "stage.on_error_continue", doc, control_column,
+            malformed(2, "CONTINUE"),
+            "two rows the file format cannot parse, loaded past",
+        ),
+        _stage_arm(
+            "stage.on_error_abort", doc, control_column,
+            malformed(2, "ABORT_STATEMENT"),
+            "the same file with the default, which fails the whole statement",
+        ),
+        _stage_arm(
+            "stage.on_error_skip_file", doc, control_column,
+            malformed(2, "SKIP_FILE", extra_clean=True),
+            "the bad file dropped and a clean file in the same COPY kept",
+        ),
+        _stage_arm(
+            "stage.no_trailer", doc, control_column,
+            lambda: _stage_no_trailer(rows),
+            "a file with no declaration at the end of it",
+        ),
+        _stage_arm(
+            "stage.empty_prefix", doc, control_column,
+            lambda: (stage_load.Stage(), stage_load.LoadMetadata(), {}),
+            "nothing in the stage at all, which is not the same as everything skipped",
+        ),
+    ]
+
+    visibility = stage_load.duplication_visibility(doc, control_column, rows, declared)
+
+    # Inside one COPY, which is what duplication_visibility builds. Two files carrying
+    # the same rows land together, the variance reads zero because both declarations
+    # came with them, and the key check flags every repeated key.
+    #
+    # None of the arms above is this case and that is deliberate rather than an
+    # omission. Every arm that involves a resend runs a COPY first to put the original
+    # into load metadata, which is what really happens, so the later COPY loads the
+    # resend alone. Reading the one COPY case off the arms gave zero and the zero was
+    # the measurement looking in the wrong place.
+    one_copy = visibility["second_path_same_rows"]
+
+    # Across two COPYs, which is what a second file name actually produces. Each load
+    # reconciles against its own trailer and every audit row is right. This is the arm
+    # that changed what this section is about.
+    def step(paths, flags=None):
+        def build():
+            stage = stage_load.Stage()
+            for path, payload in paths:
+                stage.put(
+                    stage_load.StagedFile(path, payload, _trailer(doc, payload, control_column))
+                )
+            return stage, dict(flags or {}, prefix=STAGE_PREFIX)
+
+        return build
+
+    first = STAGE_PREFIX + "2026-10-03.csv"
+    resend = STAGE_PREFIX + "2026-10-03-resend.csv"
+    ctl = _registered(doc)
+    try:
+        across = stage_load.replay_copies(
+            ctl, doc, control_column,
+            [step([(first, rows)]), step([(first, rows), (resend, rows)])],
+        )
+    finally:
+        ctl.close()
+
+    ctl = _registered(doc)
+    try:
+        overwritten = stage_load.replay_copies(
+            ctl, doc, control_column,
+            [step([(first, rows)]), step([(first, corrected)])],
+        )
+    finally:
+        ctl.close()
+
+    return {
+        "model": True,
+        "model_note": (
+            "a local model of three documented COPY INTO behaviours and not a Snowflake"
+            " run, because this repository has no Snowflake trust"
+        ),
+        "source_rows_in_one_day": declared["rows"],
+        "declared_total": declared["total"],
+        "control_column": control_column,
+        "arms": arms,
+        "arms_total": len(arms),
+        "arms_passing": len([a for a in arms if a["verdict"] == "pass"]),
+        "arms_no_op": len([a for a in arms if a["verdict"] == "no_op"]),
+        "arms_breaking": len([a for a in arms if a["verdict"] == "break"]),
+        "one_copy_variance": one_copy["variance"],
+        "one_copy_rows_loaded": one_copy["rows_loaded"],
+        "one_copy_duplicate_keys": one_copy["duplicate_keys"],
+        "duplication_visibility": visibility,
+        "second_name_across_two_copies": across,
+        "overwritten_in_place_across_two_copies": overwritten,
+    }
+
+
+def _stage_no_trailer(rows):
+    stage = stage_load.Stage()
+    stage.put(stage_load.StagedFile(STAGE_PREFIX + "2026-10-03.csv", rows))
+    return stage, stage_load.LoadMetadata(), {}
+
+
+def snowflake_configuration_section():
+    """The rules over the Snowflake configuration and the COPY statements.
+
+    Nothing here deploys and nothing here reads a credential. terraform fmt and validate
+    are run in a staging container and recorded in the README beside the command, and
+    these rules read the files as text so they run on a clone with no terraform.
+    """
+    cfg = snowflake_rules.read_configuration(INFRA_DIR, SNOWFLAKE_SQL)
+    rows = snowflake_defects.grade(cfg)
+    cov = snowflake_defects.coverage(rows)
+    return {
+        "sql_files": len(cfg["sql"]),
+        "audit_columns": len(cfg["audit_columns"]),
+        "rules": len(snowflake_rules.RULES),
+        "rules_reading_two_collections": sum(1 for _, n in snowflake_rules.RULES if n > 1),
+        "findings_on_the_committed_configuration": len(snowflake_rules.findings(cfg)),
+        "preview_resources_in_use": len(
+            [r for r in snowflake_rules.PREVIEW_RESOURCES
+             if any(b["type"] == r for b in cfg["blocks"])]
+        ),
+        "defects": len(rows),
+        "defects_planted": sum(1 for r in rows if r["planted"]),
+        "defects_refused": sum(1 for r in rows if r["refused"]),
+        "defects_naming_the_expected_reason": sum(1 for r in rows if r["expected_detail_found"]),
+        "defects_that_trip_a_second_rule": sum(1 for r in rows if r["also_tripped"]),
+        "rules_with_full_collection_coverage": sum(
+            1 for v in cov.values() if v["collections_covered"] >= v["collections_read"]
+        ),
+        "rules_whose_defects_all_fail_differently": sum(
+            1 for v in cov.values() if v["distinct_details"] == v["defects"]
+        ),
+        "per_rule": [
+            {"rule": k, "read": v["collections_read"], "covered": v["collections_covered"],
+             "defects": v["defects"], "details": v["distinct_details"]}
+            for k, v in sorted(cov.items())
+        ],
+    }
+
+
 def document_date_section():
     """The capture date, who decides each copy of it, and what moving one costs.
 
@@ -699,7 +997,9 @@ def build():
             "incremental_load",
             "watermark_source",
             "connector_arrivals",
+            "stage_loads",
             "azure_configuration",
+            "snowflake_configuration",
             "document_dates",
         ],
         "contracts": contracts,
@@ -713,7 +1013,9 @@ def build():
         "incremental_load": incremental_load_section(docs),
         "watermark_source": watermark_source_section(docs),
         "connector_arrivals": connector_arrival_section(docs),
+        "stage_loads": stage_load_section(docs),
         "azure_configuration": azure_configuration_section(),
+        "snowflake_configuration": snowflake_configuration_section(),
         "document_dates": document_date_section(),
     }
     return manifest
@@ -892,6 +1194,74 @@ def report_lines(m):
             ca["arms_total"], ca["arms_reconciliation_caught"],
             ca["arms_reconciliation_missed"],
             ca["arms_missed_but_flagged_by_key_check"],
+        )
+    )
+
+    sl = m["stage_loads"]
+    sf = m["snowflake_configuration"]
+    lines.append(
+        "stage loads, a model of COPY INTO and not a Snowflake run, {} rows in a day"
+        " declaring {}".format(sl["source_rows_in_one_day"], sl["declared_total"])
+    )
+    lines.append(
+        "  arm                          on_error         load skip fail parsed loaded"
+        "    variance dupk verdict"
+    )
+    for arm in sl["arms"]:
+        lines.append(
+            "  {:<28} {:<16} {:>4} {:>4} {:>4} {:>6} {:>6} {:>11} {:>4} {}".format(
+                arm["arm"], arm["on_error"], arm["files_loaded"], arm["files_skipped"],
+                arm["files_failed"], arm["rows_parsed"], arm["rows_loaded"],
+                "none" if arm["variance"] is None else arm["variance"],
+                arm["duplicate_keys"], arm["verdict"],
+            )
+        )
+    lines.append(
+        "  {} arms, {} pass, {} no_op, {} break".format(
+            sl["arms_total"], sl["arms_passing"], sl["arms_no_op"], sl["arms_breaking"]
+        )
+    )
+    across = sl["second_name_across_two_copies"]
+    over = sl["overwritten_in_place_across_two_copies"]
+    lines.append(
+        "  one COPY carrying the resend too: {} rows loaded, variance {}, {} duplicate"
+        " keys".format(
+            sl["one_copy_rows_loaded"], sl["one_copy_variance"], sl["one_copy_duplicate_keys"]
+        )
+    )
+    lines.append(
+        "  the resend on a later COPY: {} copies, {} rows audited, absolute variance {},"
+        " {} audit rows breaking".format(
+            across["copies"], across["audited_rows_loaded"],
+            across["audited_absolute_variance"], across["audit_rows_reporting_a_break"],
+        )
+    )
+    lines.append(
+        "  and the target holds {} rows over {} distinct keys".format(
+            across["rows_in_target"], across["distinct_keys_in_target"]
+        )
+    )
+    lines.append(
+        "  a file overwritten in place: {} rows audited over {} distinct keys, {} audit"
+        " rows breaking".format(
+            over["audited_rows_loaded"], over["distinct_keys_in_target"],
+            over["audit_rows_reporting_a_break"],
+        )
+    )
+    lines.append(
+        "snowflake rules {} of which {} read two collections, {} fully covered, {}"
+        " findings on the committed configuration".format(
+            sf["rules"], sf["rules_reading_two_collections"],
+            sf["rules_with_full_collection_coverage"],
+            sf["findings_on_the_committed_configuration"],
+        )
+    )
+    lines.append(
+        "snowflake defects {} of which {} planted {} refused {} naming the reason, {}"
+        " trip a second rule".format(
+            sf["defects"], sf["defects_planted"], sf["defects_refused"],
+            sf["defects_naming_the_expected_reason"],
+            sf["defects_that_trip_a_second_rule"],
         )
     )
     return lines

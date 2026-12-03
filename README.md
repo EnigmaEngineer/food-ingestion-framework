@@ -46,6 +46,12 @@ contracts/*.yaml ──► scripts/onboard.py ──► control table
                              ▼                         ▼
              ingest/arrivals.py faults      loader.load_arrival, basis declared
 
+  external stage ──► ingest/stage_load.py ──► COPY result, one row per file
+   (a local model)          │                        status, rows_parsed, rows_loaded
+                            │   load metadata keyed by path and etag, shared per table
+                            ▼
+             load_stage_copy ──► control.record_load, with files_loaded and files_skipped
+
   ingest/units.py converts a declared range into canonical units for the row checks
 
   USDA Market News ──► ingest/usda.py ──► catalogue rows, watermark on the publish stamp
@@ -284,7 +290,7 @@ workflow definitions, where a valid workflow doing the wrong thing in the wrong 
 the only kind of defect there is.
 
 ```
-azure configuration 6 files 37 blocks 3 activities, 0 findings
+azure configuration 7 files 59 blocks 3 activities, 0 findings
 azure rules 14 of which 5 read two collections, 14 fully covered
 azure defects 22 planted 22 refused 22 naming the reason, 1 trip a second rule
 ```
@@ -318,6 +324,111 @@ bearer token in a header with no `secureData` on it, which was a real defect in 
 written the same hour. Its first version then demanded that the same action hide its
 outputs, which are purchase orders. It now asks for the side that holds the credential.
 
+## The Snowflake load, which is written and not deployed
+
+`infra/snowflake.tf` declares the database and its raw and control schemas. On top of
+that it declares an Azure storage integration and an external stage that reads the
+landing container through it. Then a CSV file format and the landing table and the audit
+table. Then a warehouse and the loader role with four grants. `infra/snowflake/` holds
+the two SQL files. One is the COPY statement and the other is the DDL for the audit
+table. No plan has ever run against a Snowflake account. `cloud-ids.md` carries a blank
+account identifier and a blank CI user name.
+
+```
+terraform fmt -check -diff -recursive infra
+terraform -chdir=infra init -backend=false
+terraform -chdir=infra validate
+```
+
+`validate` reported four deprecated resources on this file within minutes of it being
+written. Each has a typed replacement. The generic storage integration. The generic
+file format. The generic stage. And the primary key block on a table. All four are
+fixed and the configuration now validates with no warnings at all. That is a better strike rate than
+the Azure side, where ten planted defects produced one catch. The reason is that this
+provider is mid migration rather than that validate got smarter.
+
+The one defect it did not see is the one worth naming. `snowflake_table` and
+`snowflake_table_constraint` are both marked preview resources in the provider schema,
+and the provider refuses them unless `preview_features_enabled` names them.
+`terraform validate` accepted the configuration with the list absent and both resources
+present. So twelve rules read the HCL and the SQL as text and judge them.
+
+```
+snowflake rules 12 of which 4 read two collections, 12 fully covered, 0 findings on the committed configuration
+snowflake defects 17 of which 17 planted 17 refused 17 naming the reason, 0 trip a second rule
+```
+
+## What the per load reconciliation can see once a COPY is in front of it
+
+Every figure in this section comes from `ingest/stage_load.py`, which is a local model of
+three documented behaviours and not a Snowflake run. A stage is a directory listing and
+COPY INTO walks it. Load metadata lives per target table and is keyed by a file's path
+together with its etag. `ON_ERROR` decides what a row the file format cannot parse does
+and `CONTINUE` reports `rows_parsed` separately from `rows_loaded`.
+
+```
+stage loads, a model of COPY INTO and not a Snowflake run, 6 rows in a day declaring 2654.08
+  arm                          on_error         load skip fail parsed loaded    variance dupk verdict
+  stage.clean                  ABORT_STATEMENT     1    0    0      6      6         0.0    0 pass
+  stage.same_path_redelivered  ABORT_STATEMENT     0    1    0      0      0        none    0 no_op
+  stage.resend_second_name     ABORT_STATEMENT     1    1    0      6      6         0.0    0 pass
+  stage.overwritten_in_place   ABORT_STATEMENT     1    0    0      6      6         0.0    0 pass
+  stage.forced_reload          ABORT_STATEMENT     1    0    0      6      6         0.0    0 pass
+  stage.on_error_continue      CONTINUE            1    0    0      6      4     -101.28    0 break
+  stage.on_error_abort         ABORT_STATEMENT     0    0    1      0      0        none    0 break
+  stage.on_error_skip_file     SKIP_FILE           1    0    1      6      6         0.0    0 break
+  stage.no_trailer             ABORT_STATEMENT     1    0    0      6      6        none    0 break
+  stage.empty_prefix           ABORT_STATEMENT     0    0    0      0      0        none    0 break
+  10 arms, 4 pass, 1 no_op, 5 break
+```
+
+Two of those rows are the reason this section exists.
+
+`stage.same_path_redelivered` loaded nothing and skipped one file, which is correct. A
+supplier resending yesterday's file under yesterday's name is handled by load metadata
+and there is nothing to do. `stage.empty_prefix` also loaded nothing and skipped nothing,
+and it is broken. Before `files_skipped` was in the audit table both of those wrote a row
+of zeroes, so a dashboard counting loaded rows showed a flat line for either reason.
+
+The second one is harder. Load metadata is keyed by a path and not by the rows inside it,
+so the same payload written under a second name is a second file and it loads. Inside one
+COPY that reads exactly like the redelivery result on the mail transport above.
+
+```
+  one COPY carrying the resend too: 12 rows loaded, variance 0.0, 6 duplicate keys
+```
+
+Twice the rows and a variance of zero, because duplicating a payload duplicates its
+trailer with it. The uniqueness check catches every repeated key and the arithmetic sees
+nothing, which is the same conclusion the three transports reached by a different route.
+
+Across two COPYs it is worse, and this is what a second file name actually produces. The
+original is already in load metadata by the time the resend arrives, so the resend lands
+on a later COPY on its own.
+
+```
+  the resend on a later COPY: 2 copies, 12 rows audited, absolute variance 0.0, 0 audit rows breaking
+  and the target holds 12 rows over 6 distinct keys
+  a file overwritten in place: 12 rows audited over 6 distinct keys, 0 audit rows breaking
+```
+
+Every audit row is correct. Each load reconciled against the trailer of the file it read
+and each one reconciled exactly, so there is no variance anywhere to find and nothing in
+the audit reports a break. The duplication exists only in the target table, and the
+duplicate keys appear only when the two loads are graded together, which no per load
+check does.
+
+The second line is the same thing from a supplier who did nothing wrong. Correcting one
+row and overwriting the file at the same path changes its etag, so the whole file loads
+again and the rows that did not change land twice. Two clean audit rows, six duplicated
+rows in the target.
+
+The uncomfortable part is that Snowflake does not enforce a primary key. It is metadata,
+`rely` is off in the configuration for that reason, and the check doing the catching in
+these arms is `ingest/checks.py` rather than the warehouse. So in the deployed version of
+this design the thing that sees a resend is a `MERGE` on the key or a scheduled query
+counting distinct keys against rows. Neither is written and both are in the limitations.
+
 ## The dates this document publishes
 
 Three files hold the date the USDA capture was taken. The capture states it in
@@ -338,13 +449,13 @@ against each other cannot see.
 
 ## Checks
 
-407 checks, none skipped.
+495 checks, none skipped.
 
 ```
 python3 -m pytest -q
 ```
 
-The counts and digests above were derived on 2026-12-01 by `scripts/measure.py`. The
+The counts and digests above were derived on 2026-12-02 by `scripts/measure.py`. The
 window table is the probe manifest and it carries the date the capture was taken, which
 the capture file states itself.
 
@@ -358,7 +469,7 @@ than republishing a number.
 - Nothing is deployed and nothing has been planned. `terraform plan` needs credentials, so
   a variable validation block in this configuration grades nothing and the role assignment
   on the vault has never resolved a principal id. The three Logic Apps are definitions that
-  no Logic App engine has parsed, and there is no Snowflake stage.
+  no Logic App engine has parsed, and the Snowflake stage is a configuration no plan has read.
 - The workflow rules grade the definitions against this repository's reading of the
   product and nothing else. A JSON file that satisfies all five would still be refused by
   the engine for something none of them knows about, and the `$connections` parameter in
@@ -392,7 +503,28 @@ than republishing a number.
 - `scripts/probe_usda.py` is the only thing that touches the network, and its counts are a
   property of the date they were taken. They are kept in a separate manifest that says so.
 - The control table is sqlite. In Snowflake it is a table in a control schema with the same
-  columns, and that move is not made.
+  columns, and `infra/snowflake/control.sql` is that DDL. A rule compares the two column
+  lists and nothing has ever run the DDL.
+- `ingest/stage_load.py` is a model of three documented COPY INTO behaviours and not a
+  Snowflake client. Every figure in the stage section is a property of that model. It never
+  expires load metadata and the service does so after 64 days. It also has nothing to say
+  about a partitioned stage or about `MATCH_BY_COLUMN_NAME` or about a transformation
+  inside the COPY.
+- Nothing dedupes on the way into the landing table. The arms show that a per load
+  reconciliation cannot see a resend under a second name, and the fix is a `MERGE` on the
+  primary key or a scheduled query comparing distinct keys against rows. Neither exists.
+- Snowflake does not enforce the primary key the configuration declares. The duplicate key
+  findings in the stage arms come from `ingest/checks.py` reading the rows before they
+  would reach the warehouse, so the deployed version of this design has no equivalent until
+  the merge above is written.
+- The COPY statement reads a `STAGE_TRAILERS` table that Terraform does not declare. The
+  trailer rows need a second COPY over the same files with a different file format, and
+  writing that against a stage no run can list would be guessing at each supplier's trailer
+  layout. The TODO in the file says so.
+- `preview_features_enabled` is a hand kept list of two feature names in
+  `ingest/snowflake_rules.py`. Deriving it needs the provider downloaded and the suite runs
+  where terraform is absent, so a check compares the list against the resources the
+  configuration uses rather than against the provider.
 
 ## What I would do differently
 

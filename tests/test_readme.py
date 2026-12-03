@@ -351,3 +351,132 @@ def test_the_date_fence_is_the_document_date_section(root, manifest):
         dd["arms_refused"], dd["arms"],
     )
     assert line in readme(root)
+
+
+def test_the_stage_fence_is_the_arms_the_manifest_holds(root, manifest):
+    """Every row of the stage arm table in the prose is the manifest's own row.
+
+    Same mechanism as the connector fence. The table is the script's output and never a
+    tidier version of it, which is the 2026-11-22 rule, so the fence is compared line for
+    line rather than searched for numbers.
+    """
+    text = (root / "README.md").read_text(encoding="utf-8")
+    sl = manifest["stage_loads"]
+    for arm in sl["arms"]:
+        line = "  {:<28} {:<16} {:>4} {:>4} {:>4} {:>6} {:>6} {:>11} {:>4} {}".format(
+            arm["arm"], arm["on_error"], arm["files_loaded"], arm["files_skipped"],
+            arm["files_failed"], arm["rows_parsed"], arm["rows_loaded"],
+            "none" if arm["variance"] is None else arm["variance"],
+            arm["duplicate_keys"], arm["verdict"],
+        )
+        assert line in text, arm["arm"]
+    assert "  {} arms, {} pass, {} no_op, {} break".format(
+        sl["arms_total"], sl["arms_passing"], sl["arms_no_op"], sl["arms_breaking"]
+    ) in text
+
+
+def test_the_duplication_lines_in_the_prose_are_the_manifest(root, manifest):
+    """The three figures the day turned on, each gated against the run that made it."""
+    text = (root / "README.md").read_text(encoding="utf-8")
+    sl = manifest["stage_loads"]
+    across = sl["second_name_across_two_copies"]
+    over = sl["overwritten_in_place_across_two_copies"]
+    assert "  one COPY carrying the resend too: {} rows loaded, variance {}, {} duplicate" \
+        " keys".format(
+            sl["one_copy_rows_loaded"], sl["one_copy_variance"], sl["one_copy_duplicate_keys"]
+        ) in text
+    assert "  the resend on a later COPY: {} copies, {} rows audited, absolute variance" \
+        " {}, {} audit rows breaking".format(
+            across["copies"], across["audited_rows_loaded"],
+            across["audited_absolute_variance"], across["audit_rows_reporting_a_break"],
+        ) in text
+    assert "  and the target holds {} rows over {} distinct keys".format(
+        across["rows_in_target"], across["distinct_keys_in_target"]
+    ) in text
+    assert "  a file overwritten in place: {} rows audited over {} distinct keys, {}" \
+        " audit rows breaking".format(
+            over["audited_rows_loaded"], over["distinct_keys_in_target"],
+            over["audit_rows_reporting_a_break"],
+        ) in text
+
+
+def test_the_snowflake_fence_is_the_snowflake_section_of_the_manifest(root, manifest):
+    text = (root / "README.md").read_text(encoding="utf-8")
+    sf = manifest["snowflake_configuration"]
+    assert "snowflake rules {} of which {} read two collections, {} fully covered, {}" \
+        " findings on the committed configuration".format(
+            sf["rules"], sf["rules_reading_two_collections"],
+            sf["rules_with_full_collection_coverage"],
+            sf["findings_on_the_committed_configuration"],
+        ) in text
+    assert "snowflake defects {} of which {} planted {} refused {} naming the reason," \
+        " {} trip a second rule".format(
+            sf["defects"], sf["defects_planted"], sf["defects_refused"],
+            sf["defects_naming_the_expected_reason"],
+            sf["defects_that_trip_a_second_rule"],
+        ) in text
+
+
+def test_the_snowflake_rule_count_in_prose_matches_the_manifest(root, manifest):
+    """The spelled out count in the sentence, not only the figure in the fence.
+
+    The Azure half of this file learned the hard way that a number appears twice in a
+    README and only one of the two is gated. The prose is the copy a reader believes.
+    """
+    text = (root / "README.md").read_text(encoding="utf-8")
+    sf = manifest["snowflake_configuration"]
+    assert "So {} rules read the HCL and the SQL as text".format(
+        _spelled(sf["rules"])
+    ) in text
+
+
+def test_the_deprecation_count_in_prose_is_the_number_that_was_fixed(root):
+    """Four, and the four are named in the next sentence rather than only counted.
+
+    A count with nothing behind it is the shape of a number nobody can check. This
+    cannot be gated against a manifest because terraform is absent where the suite runs,
+    so the check is that the prose names as many as it claims.
+    """
+    # Whitespace folded before the search. The first version of this check compared raw
+    # text and a rewrap put a line break inside "generic file format", so a correct
+    # README failed on where a word landed rather than on what it said.
+    text = " ".join((root / "README.md").read_text(encoding="utf-8").split())
+    assert "reported four deprecated resources" in text
+    named = [
+        "generic storage integration",
+        "generic file format",
+        "generic stage",
+        "primary key block",
+    ]
+    for phrase in named:
+        assert phrase in text, phrase
+    assert len(named) == 4
+
+
+def test_the_readme_says_the_stage_figures_come_from_a_model(root):
+    """The honesty line, gated.
+
+    Every figure in that section is a property of a local model and not of Snowflake. A
+    section that drops the word reads as a measurement against a warehouse.
+    """
+    text = (root / "README.md").read_text(encoding="utf-8")
+    section = text.split("## What the per load reconciliation can see")[1]
+    section = section.split("## ")[0]
+    assert "local model" in section
+    assert "not a Snowflake run" in section
+
+
+def test_the_preview_feature_claim_names_both_resources(root, manifest):
+    """The claim that validate accepted a configuration it cannot apply.
+
+    The two resource names are the evidence and the count in the rule module is the
+    other half, so the prose and the module have to agree about how many there are.
+    """
+    from ingest import snowflake_rules
+
+    text = (root / "README.md").read_text(encoding="utf-8")
+    for name in snowflake_rules.PREVIEW_RESOURCES:
+        assert "`{}`".format(name) in text, name
+    assert manifest["snowflake_configuration"]["preview_resources_in_use"] == len(
+        snowflake_rules.PREVIEW_RESOURCES
+    )
