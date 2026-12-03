@@ -12,7 +12,9 @@ nothing in a contract may reset them. A re-registration that cleared a watermark
 turn a configuration review into a full reload of the source, which is the kind of
 surprise that makes people stop trusting configuration.
 
-In Snowflake this is a table in a control schema. The columns are the same.
+In Snowflake this is a table in a control schema. The columns are the same and the DDL
+is in infra/snowflake/control.sql, which is checked against this schema rather than
+written twice and hoped about.
 """
 
 import sqlite3
@@ -45,6 +47,8 @@ CREATE TABLE IF NOT EXISTS load_audit (
     control_source    REAL,
     control_target    REAL,
     control_basis     TEXT,
+    files_loaded      INTEGER,
+    files_skipped     INTEGER,
     verdict           TEXT NOT NULL,
     high_watermark    TEXT
 );
@@ -58,6 +62,20 @@ CREATE TABLE IF NOT EXISTS load_audit (
 # thing that agrees is the payload with itself.
 CONTROL_BASES = ("queried", "declared", "none")
 
+# Every column added to load_audit after the table first shipped, oldest first. The
+# names are also the only thing _add_late_columns needs, so adding a column is one entry
+# here rather than one entry plus a migration somebody writes by hand.
+#
+# files_loaded and files_skipped exist because a stage load that reports zero rows is
+# either a correct no_op or a silent failure, and the row count cannot tell those apart.
+# A COPY that skipped every file in the stage did the right thing. A COPY that skipped
+# nothing and loaded nothing did not. Both wrote the same audit row before these two.
+LATE_COLUMNS = (
+    ("control_basis", "TEXT"),
+    ("files_loaded", "INTEGER"),
+    ("files_skipped", "INTEGER"),
+)
+
 CONNECT_KINDS = ("logic_app", "data_factory", "http_public")
 
 
@@ -65,23 +83,34 @@ def open_control(path=":memory:"):
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    _add_control_basis(conn)
+    _add_late_columns(conn)
     return conn
 
 
-def _add_control_basis(conn):
-    """Add control_basis to a load_audit created before the column existed.
+def _add_late_columns(conn):
+    """Add any load_audit column that shipped after the table did.
 
     CREATE TABLE IF NOT EXISTS does nothing to a table that already exists, so a
-    control.db left on disk by an earlier run keeps the old nine columns and every
-    insert naming the new one fails. The file is gitignored and a developer would hit
-    this and not a reviewer, which is exactly the kind of break that gets diagnosed as
-    the code being wrong.
+    control.db left on disk by an earlier run keeps the columns it was created with and
+    every insert naming a newer one fails. The file is gitignored and a developer hits
+    this rather than a reviewer, which is the kind of break that gets diagnosed as the
+    code being wrong.
+
+    This was one hand written function for one column yesterday and it was recorded as a
+    risk on the grounds that a second column would need somebody to remember to write a
+    second one. The second column arrived the next morning. So the list below is the
+    mechanism and LATE_COLUMNS is the only place a third one has to be named.
     """
     have = {row["name"] for row in conn.execute("PRAGMA table_info(load_audit)")}
-    if "control_basis" not in have:
-        conn.execute("ALTER TABLE load_audit ADD COLUMN control_basis TEXT")
+    added = []
+    for name, kind in LATE_COLUMNS:
+        if name in have:
+            continue
+        conn.execute("ALTER TABLE load_audit ADD COLUMN {} {}".format(name, kind))
+        added.append(name)
+    if added:
         conn.commit()
+    return added
 
 
 def register_source(conn, doc, contract_path):
@@ -130,7 +159,7 @@ def get_watermark(conn, source_id):
     return None if row is None else row["last_watermark"]
 
 
-def record_load(conn, source_id, counts, control=None, high_watermark=None):
+def record_load(conn, source_id, counts, control=None, high_watermark=None, files=None):
     """Append a load to the audit and advance the watermark if the load passed.
 
     A broken load does not advance anything. That is deliberate and it means a source
@@ -138,10 +167,13 @@ def record_load(conn, source_id, counts, control=None, high_watermark=None):
     which is the behaviour you want from a framework that quarantines.
     """
     control = control or {}
+    # files stays None for a load that had no stage in front of it, which is every
+    # watermark load and every arrival. A zero would read as a COPY that listed nothing.
+    files = files or {}
     cur = conn.execute(
         "INSERT INTO load_audit (source_id, rows_read, rows_loaded, rows_quarantined,"
-        " control_column, control_source, control_target, control_basis, verdict,"
-        " high_watermark) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        " control_column, control_source, control_target, control_basis, files_loaded,"
+        " files_skipped, verdict, high_watermark) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             source_id,
             counts["rows_total"],
@@ -151,6 +183,8 @@ def record_load(conn, source_id, counts, control=None, high_watermark=None):
             control.get("source"),
             control.get("target"),
             control.get("basis", "queried" if control.get("source") is not None else "none"),
+            files.get("loaded"),
+            files.get("skipped"),
             counts["verdict"],
             high_watermark,
         ),

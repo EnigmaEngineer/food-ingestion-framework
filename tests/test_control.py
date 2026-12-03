@@ -205,7 +205,11 @@ def test_a_control_table_written_before_the_basis_column_is_migrated(tmp_path):
 
     conn = control.open_control(str(path))
     have = {r["name"] for r in conn.execute("PRAGMA table_info(load_audit)")}
-    assert "control_basis" in have
+    # Every late column and not only the first one. This check named control_basis
+    # alone until a second column arrived the next day, which is the whole reason the
+    # migration stopped being a hand written function per column.
+    for name, _ in control.LATE_COLUMNS:
+        assert name in have
     control.register_source(conn, DOC, "contracts/x.yaml")
     control.record_load(
         conn, DOC["source_id"],
@@ -222,5 +226,81 @@ def test_opening_a_control_table_twice_does_not_add_the_column_twice(tmp_path):
     control.open_control(path).close()
     conn = control.open_control(path)
     names = [r["name"] for r in conn.execute("PRAGMA table_info(load_audit)")]
-    assert names.count("control_basis") == 1
+    for name, _ in control.LATE_COLUMNS:
+        assert names.count(name) == 1
+    conn.close()
+
+
+def test_the_migration_reports_what_it_added_and_nothing_on_a_second_open(tmp_path):
+    """The return value is the only way to tell a migration from a no change.
+
+    Without it a run cannot say whether it migrated an old file or opened a current one,
+    and the difference matters when a load fails on a column that should exist.
+    """
+    import sqlite3
+
+    path = tmp_path / "partial.db"
+    old = sqlite3.connect(str(path))
+    old.executescript(control.SCHEMA)
+    old.execute("ALTER TABLE load_audit DROP COLUMN files_skipped")
+    old.commit()
+    old.close()
+
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    assert control._add_late_columns(conn) == ["files_skipped"]
+    assert control._add_late_columns(conn) == []
+    conn.close()
+
+
+def test_a_fresh_schema_needs_no_migration_at_all(tmp_path):
+    """Every late column is in SCHEMA too, so a new file is already current.
+
+    A column added to LATE_COLUMNS and forgotten in SCHEMA would still work, by being
+    migrated in immediately after creation, and the two would then disagree about the
+    column's type. This is the check that keeps them together.
+    """
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(control.SCHEMA)
+    assert control._add_late_columns(conn) == []
+    conn.close()
+
+
+def test_the_file_counts_are_written_when_given_and_null_when_not(tmp_path):
+    """A watermark load has no stage in front of it and must not record a zero.
+
+    A zero reads as a COPY that listed no files, which is a real and different state.
+    """
+    conn = control.open_control(":memory:")
+    control.register_source(conn, DOC, "contracts/x.yaml")
+    control.record_load(
+        conn, DOC["source_id"], {"rows_total": 1, "rows_flagged": 0, "verdict": "pass"}
+    )
+    control.record_load(
+        conn, DOC["source_id"], {"rows_total": 2, "rows_flagged": 0, "verdict": "pass"},
+        files={"loaded": 1, "skipped": 3},
+    )
+    rows = control.load_audit_rows(conn, DOC["source_id"])
+    assert (rows[0]["files_loaded"], rows[0]["files_skipped"]) == (None, None)
+    assert (rows[1]["files_loaded"], rows[1]["files_skipped"]) == (1, 3)
+    conn.close()
+
+
+def test_a_zero_file_count_is_stored_as_a_zero_and_not_dropped(tmp_path):
+    """The separating case for the files or empty dict fallback.
+
+    A COPY that listed a file and loaded none of it passes zero, and a falsy check on
+    the dict rather than on its values would turn that into a null.
+    """
+    conn = control.open_control(":memory:")
+    control.register_source(conn, DOC, "contracts/x.yaml")
+    control.record_load(
+        conn, DOC["source_id"], {"rows_total": 0, "rows_flagged": 0, "verdict": "break"},
+        files={"loaded": 0, "skipped": 0},
+    )
+    row = control.load_audit_rows(conn, DOC["source_id"])[0]
+    assert (row["files_loaded"], row["files_skipped"]) == (0, 0)
     conn.close()
