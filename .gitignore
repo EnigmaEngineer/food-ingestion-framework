@@ -3,3 +3,9 @@ __pycache__/
 .pytest_cache/
 control.db
 .env
+# terraform init downloads the providers into here. 293 MB of them on the day the
+# Snowflake provider arrived, and the prose gate is what caught it rather than anything
+# in git. The lock file beside it IS committed, because it pins the provider hashes and
+# this configuration's whole argument for a tight version pin is that the schema moved
+# between two minors.
+.terraform/

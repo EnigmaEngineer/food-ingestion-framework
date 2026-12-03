@@ -77,3 +77,31 @@ variable "portal_orders_url" {
   description = "Paged purchase order endpoint on the supplier portal"
   type        = string
 }
+
+# The three below name a real Snowflake account and the CI identity that deploys into
+# it, so none of them carries a default for the same reason subscription_id does not.
+variable "snowflake_organization_name" {
+  description = "Snowflake organization name, the first half of the account identifier"
+  type        = string
+}
+
+variable "snowflake_account_name" {
+  description = "Snowflake account name, the second half of the account identifier"
+  type        = string
+}
+
+variable "snowflake_ci_user" {
+  description = "Snowflake user the GitHub deploy authenticates as"
+  type        = string
+}
+
+variable "lake_account_name" {
+  description = "Storage account holding the landing container the external stage reads"
+  type        = string
+}
+
+variable "lake_container" {
+  description = "Container under that account where suppliers drop files"
+  type        = string
+  default     = "landing"
+}
