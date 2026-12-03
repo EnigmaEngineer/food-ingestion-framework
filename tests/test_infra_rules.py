@@ -36,7 +36,11 @@ def test_the_parser_finds_the_blocks_the_files_declare(cfg):
         kinds[b["kind"]] = kinds.get(b["kind"], 0) + 1
     assert kinds["resource"] >= 14
     assert kinds["variable"] >= 8
-    assert kinds["provider"] == 1
+    # Two providers since the Snowflake configuration landed in the same directory. The
+    # azurerm rules read every .tf in infra/ and that is wanted, because it is one
+    # configuration and one terraform init. The count is pinned rather than loosened so
+    # a third provider arriving is a decision somebody makes here.
+    assert kinds["provider"] == 2
     assert kinds["output"] >= 2
 
 
