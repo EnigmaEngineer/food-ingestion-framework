@@ -72,10 +72,48 @@ def main(argv=None):
     # rather than publishing a capture attributed to a date the service never said.
     ap.add_argument("--measured-on", help="optional cross check on the capture's own date")
     ap.add_argument("--no-write", action="store_true")
+    # Writes the window counts and never the capture. A re-probe that replaces the
+    # capture moves every window figure the README derives from it, and the whole point
+    # of reading these windows again is to show that they move. So a reading taken to
+    # be compared against the committed one goes into its own dated manifest and leaves
+    # the capture where it is.
+    ap.add_argument("--windows-only", action="store_true",
+                    help="write a dated window manifest and leave the capture alone")
     args = ap.parse_args(argv)
 
     windows = probe_windows()
     price = probe_price_rows()
+
+    if args.windows_only:
+        if args.measured_on is None:
+            print("--windows-only needs --measured-on, because this manifest carries no"
+                  " payload that states its own date", file=sys.stderr)
+            return 1
+        print("window        reports  declared  ids  titles  corrections")
+        for w in windows:
+            print(
+                "{:<12} {:>8} {:>9} {:>4} {:>7} {:>12}".format(
+                    str(w["window"]), w["reports"], w["declared"], w["distinct_ids"],
+                    w["distinct_titles"], w["corrections"],
+                )
+            )
+        out = {
+            "measured_on": args.measured_on,
+            "reproducible": False,
+            "why_not_reproducible": (
+                "the service publishes new reports every day, so these counts are a"
+                " property of the date they were taken"
+            ),
+            "capture_replaced": False,
+            "windows": windows,
+            "price_rows": price,
+        }
+        if args.no_write:
+            return 0
+        path = ROOT / "measurements" / "usda-windows-{}.json".format(args.measured_on)
+        path.write_text(json.dumps(out, indent=1, sort_keys=True), encoding="utf-8")
+        print("wrote {}".format(path.name))
+        return 0
 
     capture_url = usda.published_reports_url(args.capture_window)
     payload = usda.fetch(capture_url)

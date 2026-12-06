@@ -34,9 +34,13 @@ from ingest import (  # noqa: E402
     connectors,
     contract,
     control,
+    cost,
+    dbt_defects,
+    dbt_rules,
     defects,
     doc_dates,
     generate,
+    market,
     infra_defects,
     infra_rules,
     loader,
@@ -49,7 +53,7 @@ from ingest import (  # noqa: E402
     usda,
 )
 
-MEASURED_ON = "2026-12-02"
+MEASURED_ON = "2026-12-05"
 
 CONTRACT_DIR = ROOT / "contracts"
 CAPTURE = ROOT / "fixtures" / "usda-published-7.json"
@@ -57,6 +61,8 @@ INFRA_DIR = ROOT / "infra"
 PIPELINE = INFRA_DIR / "pipelines" / "copy_sql_server_incremental.json"
 SNOWFLAKE_SQL = INFRA_DIR / "snowflake"
 PROBE = ROOT / "measurements" / "usda-probe.json"
+PRICE_CAPTURE = ROOT / "fixtures" / "bls-average-prices.json"
+DBT_DIR = ROOT / "dbt"
 README = ROOT / "README.md"
 
 KG_PER_LB = 2.2046226218487757
@@ -981,6 +987,188 @@ def document_date_section():
     }
 
 
+def _price_rows():
+    """The committed BLS capture, parsed. Never the network, for the usual reason."""
+    return market.parse(json.loads(PRICE_CAPTURE.read_text(encoding="utf-8")))
+
+
+def _cost_arm(label, price_rows, note, sales=None, counts=None, recipe=None):
+    sales = generate.pos_sales() if sales is None else sales
+    counts = generate.inventory_counts() if counts is None else counts
+    recipe = generate.recipe_lines() if recipe is None else recipe
+    invoices = generate.supplier_invoices()
+    rows, unpriced = cost.build(
+        sales, invoices, counts, recipe, generate.ITEMS, price_rows, market
+    )
+    suspects = cost.basis_suspects(rows)
+    eggs = [r for r in rows if r["item_code"] == "EG-LRGE-15"]
+    return {
+        "arm": label,
+        "note": note,
+        "items": len(rows),
+        "unpriced_menu_items": len(unpriced),
+        "basis_suspects": len(suspects),
+        "suspect_items": [s["item_code"] for s in suspects],
+        "egg_price_gap_share": eggs[0]["price_gap_share"] if eggs else None,
+        "widest_gap_share": max((abs(r["price_gap_share"]) for r in rows), default=None),
+        "totals": cost.totals(rows),
+    }
+
+
+def _flatten_basis(price_rows):
+    """Every per_invoice_unit forced to one, which is the conversion left out.
+
+    This is the control for the whole price half. A staging model that carries the
+    published price straight through produces exactly this, and it parses, runs and
+    returns a number for every row.
+    """
+    out = []
+    for row in dict_rows(price_rows):
+        copy_of = dict(row)
+        copy_of["per_invoice_unit"] = 1.0
+        copy_of["price_per_invoice_unit"] = copy_of["published_price"]
+        out.append(copy_of)
+    return out
+
+
+def dict_rows(rows):
+    return [dict(r) for r in rows]
+
+
+def cost_variance_section():
+    """Theoretical against actual, and what the price half is actually measuring.
+
+    Two things here are worth more than the variance figures and both are measured.
+
+    The first is the basis control. Dropping the published unit conversion is one
+    division and it moves one item's price gap from under one percent to about minus
+    ninety two, and no range check anywhere in this repository fires, because both
+    numbers are valid dollar amounts.
+
+    The second is harder on the project. Four of the six standard costs agree with the
+    published market price to within two percent, so for those four the price variance
+    is measuring the generator's own price multiplier rather than a supplier's
+    behaviour. The multiplier is drawn from 0.9 to 1.15, and all four measured gaps sit
+    inside that band. That is a property of a synthetic corpus whose base prices sit on
+    a retail average, and a reader who takes the figure as a procurement result has
+    been misled by arithmetic that is correct.
+    """
+    price_rows = _price_rows()
+    standard = cost.standard_costs(generate.ITEMS)
+
+    agreement = []
+    for code in sorted(standard):
+        ref = market.latest_price(price_rows, code)["price_per_invoice_unit"]
+        agreement.append(
+            {
+                "item_code": code,
+                "standard_unit_cost": standard[code],
+                "reference_unit_price": ref,
+                "share_apart": round(abs(standard[code] - ref) / ref, 6),
+            }
+        )
+
+    one_count = [r for r in generate.inventory_counts() if r["counted_at"].startswith(
+        sorted({x["counted_at"] for x in generate.inventory_counts()})[0][:10])]
+
+    arms = [
+        _cost_arm("committed", price_rows,
+                  "the capture and the generator as committed"),
+        _cost_arm("basis_conversion_dropped", _flatten_basis(price_rows),
+                  "every published unit treated as one invoice unit"),
+        _cost_arm("one_inventory_count", price_rows,
+                  "a single count date, so usage collapses to purchases",
+                  counts=one_count),
+        _cost_arm("menu_item_with_no_recipe", price_rows,
+                  "a sold menu item the recipe seed does not cover",
+                  recipe=[r for r in generate.recipe_lines()
+                          if r["menu_item_id"] != "MENU-FRITTATA"]),
+    ]
+
+    rows, _ = cost.build(
+        generate.pos_sales(), generate.supplier_invoices(), generate.inventory_counts(),
+        generate.recipe_lines(), generate.ITEMS, price_rows, market,
+    )
+    waste_rows = cost.waste(rows)
+    return {
+        "price_series": len(market.SERIES),
+        "price_rows_in_the_capture": len(price_rows),
+        "months_covered": len(market.months_covered(price_rows)),
+        "newest_month": "{}-{:02d}".format(*market.months_covered(price_rows)[-1]),
+        "bases_needing_conversion": sum(
+            1 for s in market.SERIES if s["per_invoice_unit"] != 1.0
+        ),
+        "basis_suspect_threshold": cost.BASIS_SUSPECT_SHARE,
+        "standard_costs_within_two_percent_of_market": sum(
+            1 for a in agreement if a["share_apart"] <= 0.02
+        ),
+        "generator_price_multiplier": [0.9, 1.15],
+        "agreement": agreement,
+        "arms": arms,
+        "items_below_theoretical_usage": sum(1 for w in waste_rows if w["below_theoretical"]),
+        "unaccounted_share_of_total_variance": round(
+            abs(cost.totals(rows)["unaccounted"])
+            / abs(cost.totals(rows)["total_variance"]), 6
+        ),
+        "per_item": [
+            {
+                "item_code": r["item_code"],
+                "theoretical_cost": r["theoretical_cost"],
+                "actual_cost": r["actual_cost"],
+                "usage_variance": r["usage_variance"],
+                "price_variance": r["price_variance"],
+                "unaccounted": cost.reconcile_variance(r),
+                "price_gap_share": r["price_gap_share"],
+            }
+            for r in rows
+        ],
+    }
+
+
+def dbt_project_section():
+    """The dbt project read as text and reconciled against the Snowflake configuration.
+
+    dbt parse is run in a staging container and recorded in the README beside the
+    command, the same way terraform validate is. These rules read the files as text so
+    they run on a clone with no dbt installed, and the reconciliation is the half that
+    parse cannot do, because parse grades a project against itself.
+    """
+    project = dbt_rules.read_project(DBT_DIR)
+    cfg = snowflake_rules.read_configuration(INFRA_DIR, SNOWFLAKE_SQL)
+    rows = dbt_defects.grade(project, cfg)
+    cov = dbt_defects.coverage(rows)
+    return {
+        "models": len(project["models"]),
+        "seeds": len(project["seeds"]),
+        "macros": len(project["macros"]),
+        "schema_files": len(project["schema_files"]),
+        "source_tables": len(project["source_tables"]),
+        "source_columns": sum(len(v) for v in project["source_tables"].values()),
+        "model_schemas": len(set(project["declared_schemas"])),
+        "rules": len(dbt_rules.RULES),
+        "reconciliation_rules": len(dbt_rules.RECONCILIATION_RULES),
+        "rules_reading_two_collections": sum(
+            1 for _, n in dbt_rules.RULES if n > 1
+        ),
+        "findings_on_the_committed_project": len(dbt_rules.findings(project, cfg)),
+        "defects": len(rows),
+        "defects_planted": sum(1 for r in rows if r["planted"]),
+        "defects_refused": sum(1 for r in rows if r["refused"]),
+        "defects_naming_the_expected_reason": sum(
+            1 for r in rows if r["expected_detail_found"]
+        ),
+        "defects_that_trip_a_second_rule": sum(1 for r in rows if r["also_tripped"]),
+        "rules_with_full_collection_coverage": sum(
+            1 for v in cov.values() if v["collections_covered"] >= v["collections_read"]
+        ),
+        "per_rule": [
+            {"rule": k, "read": v["collections_read"], "covered": v["collections_covered"],
+             "defects": v["defects"], "details": v["distinct_details"]}
+            for k, v in sorted(cov.items())
+        ],
+    }
+
+
 def build():
     docs, contracts = contract_section()
     manifest = {
@@ -1000,6 +1188,8 @@ def build():
             "stage_loads",
             "azure_configuration",
             "snowflake_configuration",
+            "cost_variance",
+            "dbt_project",
             "document_dates",
         ],
         "contracts": contracts,
@@ -1016,6 +1206,8 @@ def build():
         "stage_loads": stage_load_section(docs),
         "azure_configuration": azure_configuration_section(),
         "snowflake_configuration": snowflake_configuration_section(),
+        "cost_variance": cost_variance_section(),
+        "dbt_project": dbt_project_section(),
         "document_dates": document_date_section(),
     }
     return manifest
@@ -1262,6 +1454,57 @@ def report_lines(m):
             sf["defects"], sf["defects_planted"], sf["defects_refused"],
             sf["defects_naming_the_expected_reason"],
             sf["defects_that_trip_a_second_rule"],
+        )
+    )
+    cv = m["cost_variance"]
+    lines.append(
+        "market series {} rows {} months {} newest {}, bases needing conversion {}".format(
+            cv["price_series"], cv["price_rows_in_the_capture"], cv["months_covered"],
+            cv["newest_month"], cv["bases_needing_conversion"],
+        )
+    )
+    lines.append(
+        "standard costs within two percent of market {} of {}".format(
+            cv["standard_costs_within_two_percent_of_market"], len(cv["agreement"]),
+        )
+    )
+    lines.append("  item         standard  reference  share apart")
+    for a in cv["agreement"]:
+        lines.append("  {:<12} {:>8} {:>10} {:>12}".format(
+            a["item_code"], a["standard_unit_cost"], a["reference_unit_price"],
+            a["share_apart"]))
+    lines.append("cost variance arms")
+    lines.append("  arm                        suspects  unpriced  egg gap   theoretical     actual    usage var    price var  unaccounted")
+    for arm in cv["arms"]:
+        tt = arm["totals"]
+        lines.append("  {:<26} {:>8} {:>9} {:>8} {:>13} {:>10} {:>12} {:>12} {:>12}".format(
+            arm["arm"], arm["basis_suspects"], arm["unpriced_menu_items"],
+            arm["egg_price_gap_share"], tt["theoretical_cost"], tt["actual_cost"],
+            tt["usage_variance"], tt["price_variance"], tt["unaccounted"]))
+    lines.append("  items below theoretical usage {}, unaccounted share of total {}".format(
+        cv["items_below_theoretical_usage"], cv["unaccounted_share_of_total_variance"]))
+
+    db = m["dbt_project"]
+    lines.append(
+        "dbt models {} seeds {} source tables {} source columns {} model schemas {}".format(
+            db["models"], db["seeds"], db["source_tables"], db["source_columns"],
+            db["model_schemas"],
+        )
+    )
+    lines.append(
+        "dbt rules {} of which {} reconcile against the warehouse, {} fully covered,"
+        " {} findings".format(
+            db["rules"], db["reconciliation_rules"],
+            db["rules_with_full_collection_coverage"],
+            db["findings_on_the_committed_project"],
+        )
+    )
+    lines.append(
+        "dbt defects {} of which {} planted {} refused {} naming the reason, {}"
+        " trip a second rule".format(
+            db["defects"], db["defects_planted"], db["defects_refused"],
+            db["defects_naming_the_expected_reason"],
+            db["defects_that_trip_a_second_rule"],
         )
     )
     return lines

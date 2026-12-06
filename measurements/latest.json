@@ -1,6 +1,6 @@
 {
  "azure_configuration": {
-  "blocks": 59,
+  "blocks": 65,
   "defects": 22,
   "defects_naming_the_expected_reason": 22,
   "defects_planted": 22,
@@ -423,7 +423,7 @@
   "rules_with_full_collection_coverage": 10
  },
  "contracts": {
-  "contracts": 5,
+  "contracts": 6,
   "per_contract": [
    {
     "columns": 5,
@@ -431,6 +431,13 @@
     "findings": 0,
     "numeric_columns": 1,
     "source_id": "inventory_counts"
+   },
+   {
+    "columns": 7,
+    "connector": "http_public",
+    "findings": 0,
+    "numeric_columns": 4,
+    "source_id": "market_average_prices"
    },
    {
     "columns": 5,
@@ -461,7 +468,7 @@
     "source_id": "vendor_orders"
    }
   ],
-  "total_columns": 36,
+  "total_columns": 43,
   "total_findings": 0
  },
  "control_table": {
@@ -470,10 +477,308 @@
    0.0,
    163771.95
   ],
-  "sources_registered": 5,
+  "sources_registered": 6,
   "watermark_after_a_breaking_load": "2026-10-14T06:30:00",
   "watermark_after_a_passing_load": "2026-10-14T06:30:00",
   "watermark_survives_reregistration": true
+ },
+ "cost_variance": {
+  "agreement": [
+   {
+    "item_code": "BF-GRND-81",
+    "reference_unit_price": 6.755,
+    "share_apart": 0.00074,
+    "standard_unit_cost": 6.75
+   },
+   {
+    "item_code": "CH-BRST-BL",
+    "reference_unit_price": 4.099,
+    "share_apart": 0.000244,
+    "standard_unit_cost": 4.1
+   },
+   {
+    "item_code": "EG-LRGE-15",
+    "reference_unit_price": 0.193333,
+    "share_apart": 0.01724,
+    "standard_unit_cost": 0.19
+   },
+   {
+    "item_code": "FL-APUR-50",
+    "reference_unit_price": 0.536,
+    "share_apart": 0.007463,
+    "standard_unit_cost": 0.54
+   },
+   {
+    "item_code": "PO-RUSS-50",
+    "reference_unit_price": 2.084,
+    "share_apart": 0.62572,
+    "standard_unit_cost": 0.78
+   },
+   {
+    "item_code": "TO-ROMA-25",
+    "reference_unit_price": 0.99,
+    "share_apart": 0.333333,
+    "standard_unit_cost": 1.32
+   }
+  ],
+  "arms": [
+   {
+    "arm": "committed",
+    "basis_suspects": 2,
+    "egg_price_gap_share": -0.002084,
+    "items": 6,
+    "note": "the capture and the generator as committed",
+    "suspect_items": [
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 27239.05,
+     "items": 6,
+     "price_variance": -704.81,
+     "theoretical_cost": 14953.89,
+     "total_variance": 12285.16,
+     "unaccounted": 2029.93,
+     "usage_variance": 10960.04
+    },
+    "unpriced_menu_items": 0,
+    "widest_gap_share": 0.620267
+   },
+   {
+    "arm": "basis_conversion_dropped",
+    "basis_suspects": 3,
+    "egg_price_gap_share": -0.91684,
+    "items": 6,
+    "note": "every published unit treated as one invoice unit",
+    "suspect_items": [
+     "EG-LRGE-15",
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 27239.05,
+     "items": 6,
+     "price_variance": -4705.49,
+     "theoretical_cost": 14953.89,
+     "total_variance": 12285.16,
+     "unaccounted": 6030.61,
+     "usage_variance": 10960.04
+    },
+    "unpriced_menu_items": 0,
+    "widest_gap_share": 0.91684
+   },
+   {
+    "arm": "one_inventory_count",
+    "basis_suspects": 2,
+    "egg_price_gap_share": -0.002084,
+    "items": 6,
+    "note": "a single count date, so usage collapses to purchases",
+    "suspect_items": [
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 26579.39,
+     "items": 6,
+     "price_variance": -704.81,
+     "theoretical_cost": 14953.89,
+     "total_variance": 11625.5,
+     "unaccounted": 1988.9,
+     "usage_variance": 10341.41
+    },
+    "unpriced_menu_items": 0,
+    "widest_gap_share": 0.620267
+   },
+   {
+    "arm": "menu_item_with_no_recipe",
+    "basis_suspects": 2,
+    "egg_price_gap_share": -0.002084,
+    "items": 6,
+    "note": "a sold menu item the recipe seed does not cover",
+    "suspect_items": [
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 27239.05,
+     "items": 6,
+     "price_variance": -704.81,
+     "theoretical_cost": 13080.99,
+     "total_variance": 14158.06,
+     "unaccounted": 2029.93,
+     "usage_variance": 12832.94
+    },
+    "unpriced_menu_items": 1,
+    "widest_gap_share": 0.620267
+   }
+  ],
+  "bases_needing_conversion": 1,
+  "basis_suspect_threshold": 0.25,
+  "generator_price_multiplier": [
+   0.9,
+   1.15
+  ],
+  "items_below_theoretical_usage": 1,
+  "months_covered": 10,
+  "newest_month": "2026-10",
+  "per_item": [
+   {
+    "actual_cost": 14811.13,
+    "item_code": "BF-GRND-81",
+    "price_gap_share": 0.072909,
+    "price_variance": 967.59,
+    "theoretical_cost": 8073.0,
+    "unaccounted": 49.11,
+    "usage_variance": 5721.43
+   },
+   {
+    "actual_cost": 7194.89,
+    "item_code": "CH-BRST-BL",
+    "price_gap_share": 0.037528,
+    "price_variance": 258.86,
+    "theoretical_cost": 3853.34,
+    "unaccounted": -0.3,
+    "usage_variance": 3082.99
+   },
+   {
+    "actual_cost": 378.21,
+    "item_code": "EG-LRGE-15",
+    "price_gap_share": -0.002084,
+    "price_variance": -0.76,
+    "theoretical_cost": 1186.17,
+    "unaccounted": 6.5,
+    "usage_variance": -813.7
+   },
+   {
+    "actual_cost": 882.35,
+    "item_code": "FL-APUR-50",
+    "price_gap_share": 0.023928,
+    "price_variance": 20.93,
+    "theoretical_cost": 155.0,
+    "unaccounted": -6.74,
+    "usage_variance": 713.16
+   },
+   {
+    "actual_cost": 1576.97,
+    "item_code": "PO-RUSS-50",
+    "price_gap_share": -0.620267,
+    "price_variance": -2548.21,
+    "theoretical_cost": 999.65,
+    "unaccounted": 2570.86,
+    "usage_variance": 554.67
+   },
+   {
+    "actual_cost": 2395.5,
+    "item_code": "TO-ROMA-25",
+    "price_gap_share": 0.337394,
+    "price_variance": 596.78,
+    "theoretical_cost": 686.73,
+    "unaccounted": -589.5,
+    "usage_variance": 1701.49
+   }
+  ],
+  "price_rows_in_the_capture": 60,
+  "price_series": 6,
+  "standard_costs_within_two_percent_of_market": 4,
+  "unaccounted_share_of_total_variance": 0.165234
+ },
+ "dbt_project": {
+  "defects": 15,
+  "defects_naming_the_expected_reason": 15,
+  "defects_planted": 15,
+  "defects_refused": 15,
+  "defects_that_trip_a_second_rule": 0,
+  "findings_on_the_committed_project": 0,
+  "macros": 3,
+  "model_schemas": 3,
+  "models": 11,
+  "per_rule": [
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_model_has_no_entry_in_a_schema_file"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_model_schema_is_not_created_by_terraform"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_model_uses_a_var_the_project_does_not_declare"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_ref_names_something_that_is_not_there"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_source_column_is_not_on_the_table"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_source_table_is_not_in_the_warehouse_configuration"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "packages_names_something_that_cannot_be_installed"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_basis_division_is_missing"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_basis_threshold_disagrees_with_the_python_half"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "the_profile_database_is_not_the_one_terraform_builds"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_schema_override_is_absent"
+   }
+  ],
+  "reconciliation_rules": 4,
+  "rules": 11,
+  "rules_reading_two_collections": 4,
+  "rules_with_full_collection_coverage": 11,
+  "schema_files": 3,
+  "seeds": 2,
+  "source_columns": 25,
+  "source_tables": 4
  },
  "document_dates": {
   "arms": 3,
@@ -615,15 +920,17 @@
   "stage_loads",
   "azure_configuration",
   "snowflake_configuration",
+  "cost_variance",
+  "dbt_project",
   "document_dates"
  ],
- "measured_on": "2026-12-02",
+ "measured_on": "2026-12-05",
  "planted_defects": {
-  "defects_that_trip_a_second_rule": 10,
-  "expected_detail_found": 71,
-  "pairs": 75,
-  "planted": 71,
-  "refused": 71,
+  "defects_that_trip_a_second_rule": 12,
+  "expected_detail_found": 86,
+  "pairs": 90,
+  "planted": 86,
+  "refused": 86,
   "unplantable": [
    {
     "defect": "numeric_column_loses_its_unit",

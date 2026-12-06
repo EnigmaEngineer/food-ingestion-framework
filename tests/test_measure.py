@@ -412,3 +412,111 @@ def test_an_explicit_output_path_can_be_written_twice(root, tmp_path):
     mod.write({"measured_on": mod.MEASURED_ON, "n": 1}, out)
     mod.write({"measured_on": mod.MEASURED_ON, "n": 2}, out)
     assert json.loads(out.read_text(encoding="utf-8"))["n"] == 2
+
+
+# The cost and dbt sections. run_measure shells out, so the manifest is built once and
+# shared rather than six times. A shell with a time limit is the reason, which is a
+# constraint on how these checks are written rather than a thing they measure.
+_CACHED = {}
+
+
+def _manifest(root, tmp_path):
+    if "m" not in _CACHED:
+        out = tmp_path / "shared-measure.json"
+        _CACHED["m"] = run_measure(root, out)[0]
+    return _CACHED["m"]
+
+
+def test_the_cost_arms_recompute_rather_than_read(root, tmp_path):
+    """The arms graded again here, from the generators and the committed capture.
+
+    A check that reads the manifest its own script wrote does not grade that script,
+    which is the 2026-11-25 decision. So the basis control is recomputed.
+    """
+    import json as _json
+
+    from ingest import cost as _cost
+    from ingest import generate as _generate
+    from ingest import market as _market
+
+    m = _manifest(root, tmp_path)
+    cv = m["cost_variance"]
+    prices = _market.parse(_json.loads(
+        (root / "fixtures" / "bls-average-prices.json").read_text(encoding="utf-8")
+    ))
+    rows, _unpriced = _cost.build(
+        _generate.pos_sales(), _generate.supplier_invoices(),
+        _generate.inventory_counts(), _generate.recipe_lines(), _generate.ITEMS,
+        prices, _market,
+    )
+    assert cv["arms"][0]["totals"] == _cost.totals(rows)
+    assert cv["arms"][0]["arm"] == "committed"
+
+
+def test_the_basis_control_moves_the_egg_gap_and_nothing_else_does(root, tmp_path):
+    """The control is the point of the arm, so the contrast is pinned.
+
+    Dropping the conversion must move the price half and leave the usage half exactly
+    where it was, because the usage half never reads a market price.
+    """
+    m = _manifest(root, tmp_path)
+    arms = {a["arm"]: a for a in m["cost_variance"]["arms"]}
+    committed = arms["committed"]
+    dropped = arms["basis_conversion_dropped"]
+
+    assert abs(committed["egg_price_gap_share"]) < 0.05
+    assert dropped["egg_price_gap_share"] < -0.9
+    assert dropped["basis_suspects"] == committed["basis_suspects"] + 1
+    assert dropped["totals"]["usage_variance"] == committed["totals"]["usage_variance"]
+    assert dropped["totals"]["price_variance"] != committed["totals"]["price_variance"]
+
+
+def test_a_missing_recipe_makes_waste_look_worse_and_is_counted(root, tmp_path):
+    """The arm that matters for a reader of the waste number.
+
+    A sold menu item the recipe does not cover lowers theoretical usage, so the kitchen
+    looks wastier than it is. The arm records the count rather than leaving the figure
+    to be read as waste.
+    """
+    m = _manifest(root, tmp_path)
+    arms = {a["arm"]: a for a in m["cost_variance"]["arms"]}
+    committed = arms["committed"]
+    missing = arms["menu_item_with_no_recipe"]
+
+    assert committed["unpriced_menu_items"] == 0
+    assert missing["unpriced_menu_items"] == 1
+    assert missing["totals"]["theoretical_cost"] < committed["totals"]["theoretical_cost"]
+    assert missing["totals"]["usage_variance"] > committed["totals"]["usage_variance"]
+
+
+def test_the_agreement_table_is_the_quotient_it_claims(root, tmp_path):
+    m = _manifest(root, tmp_path)
+    cv = m["cost_variance"]
+    for row in cv["agreement"]:
+        want = abs(row["standard_unit_cost"] - row["reference_unit_price"]) \
+            / row["reference_unit_price"]
+        assert row["share_apart"] == pytest.approx(round(want, 6), abs=1e-6)
+    counted = sum(1 for r in cv["agreement"] if r["share_apart"] <= 0.02)
+    assert cv["standard_costs_within_two_percent_of_market"] == counted
+
+
+def test_the_dbt_section_grades_every_rule(root, tmp_path):
+    from ingest import dbt_rules as _dbt_rules
+
+    m = _manifest(root, tmp_path)
+    db = m["dbt_project"]
+    assert db["rules"] == len(_dbt_rules.RULES)
+    assert db["reconciliation_rules"] == len(_dbt_rules.RECONCILIATION_RULES)
+    assert db["findings_on_the_committed_project"] == 0
+    assert db["defects"] == db["defects_planted"] == db["defects_refused"]
+    assert db["defects_naming_the_expected_reason"] == db["defects"]
+    assert db["rules_with_full_collection_coverage"] == db["rules"]
+
+
+def test_the_dbt_section_counts_the_project_it_reads(root, tmp_path):
+    m = _manifest(root, tmp_path)
+    db = m["dbt_project"]
+    assert db["models"] == len(list((root / "dbt" / "models").rglob("*.sql")))
+    assert db["seeds"] == len(list((root / "dbt" / "seeds").glob("*.csv")))
+    assert db["source_columns"] == 25
+    assert db["model_schemas"] == 3

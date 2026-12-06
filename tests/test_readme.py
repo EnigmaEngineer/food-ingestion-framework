@@ -480,3 +480,174 @@ def test_the_preview_feature_claim_names_both_resources(root, manifest):
     assert manifest["snowflake_configuration"]["preview_resources_in_use"] == len(
         snowflake_rules.PREVIEW_RESOURCES
     )
+
+
+def test_the_cost_fence_is_the_cost_section_of_the_manifest(root, manifest):
+    """Every line of the cost fence against the manifest, by value.
+
+    The fence is the script's stdout and never a tidier version of it, which is the
+    2026-11-22 decision. So the comparison is against the printer rather than against
+    a reading of the numbers.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "measure_for_readme", root / "scripts" / "measure.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    lines = mod.report_lines(manifest)
+    body = readme(root)
+
+    cost_lines = [
+        l for l in lines
+        if l.startswith(("market series", "standard costs within", "cost variance arms"))
+        or l.startswith("  items below theoretical")
+    ]
+    assert cost_lines
+    for line in cost_lines:
+        assert line in body, line
+
+    for row in manifest["cost_variance"]["agreement"]:
+        rendered = "  {:<12} {:>8} {:>10} {:>12}".format(
+            row["item_code"], row["standard_unit_cost"], row["reference_unit_price"],
+            row["share_apart"])
+        assert rendered in body, rendered
+
+    for arm in manifest["cost_variance"]["arms"]:
+        tt = arm["totals"]
+        rendered = "  {:<26} {:>8} {:>9} {:>8} {:>13} {:>10} {:>12} {:>12} {:>12}".format(
+            arm["arm"], arm["basis_suspects"], arm["unpriced_menu_items"],
+            arm["egg_price_gap_share"], tt["theoretical_cost"], tt["actual_cost"],
+            tt["usage_variance"], tt["price_variance"], tt["unaccounted"])
+        assert rendered in body, rendered
+
+
+def test_the_dbt_fence_is_the_dbt_section_of_the_manifest(root, manifest):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "measure_for_readme_dbt", root / "scripts" / "measure.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    body = readme(root)
+    dbt_lines = [l for l in mod.report_lines(manifest) if l.startswith("dbt ")]
+    assert len(dbt_lines) == 3
+    for line in dbt_lines:
+        assert line in body, line
+
+
+def test_the_prose_claim_about_the_egg_gap_is_the_measured_arms(root, manifest):
+    """The two percentages in the prose derive from the committed and control arms.
+
+    A sentence naming a figure the arms do not hold is the specific failure this
+    repository guards against, so the sentence is checked rather than read.
+    """
+    arms = {a["arm"]: a for a in manifest["cost_variance"]["arms"]}
+    committed = abs(arms["committed"]["egg_price_gap_share"]) * 100
+    dropped = abs(arms["basis_conversion_dropped"]["egg_price_gap_share"]) * 100
+    body = readme(root)
+    assert "minus {:.1f} percent".format(committed) in body
+    assert "minus {:.1f} percent".format(dropped) in body
+
+
+def test_the_agreement_claim_in_the_prose_is_the_manifest(root, manifest):
+    cv = manifest["cost_variance"]
+    body = readme(root)
+    assert cv["standard_costs_within_two_percent_of_market"] == 4
+    assert "Four of the six standard costs" in body
+    low, high = cv["generator_price_multiplier"]
+    assert "{} to {} of the standard cost".format(low, high) in body
+
+
+def test_the_basis_threshold_in_the_prose_is_the_constant(root, manifest):
+    from ingest import cost as _cost
+
+    body = readme(root)
+    assert manifest["cost_variance"]["basis_suspect_threshold"] == _cost.BASIS_SUSPECT_SHARE
+    assert "threshold of {}".format(_cost.BASIS_SUSPECT_SHARE) in body
+
+
+def test_the_readme_names_the_dbt_commands_that_were_actually_run(root):
+    """A command in the README is one a run executed, and the control beside it.
+
+    A parse that passes reads identically whether the project resolved or whether it
+    never ran, so the planted defect's exit code is published with it.
+    """
+    body = readme(root)
+    assert "dbt parse --profiles-dir . --target duckdb" in body
+    assert "dbt parse --profiles-dir . --target snowflake" in body
+    assert "dbt/fixtures/undeclared_source" in body
+    assert (root / "dbt" / "fixtures" / "undeclared_source" / "dbt_project.yml").exists()
+
+
+def test_the_two_reading_table_is_the_two_committed_window_manifests(root):
+    """Both columns derived, neither typed.
+
+    The first is the capture's own probe manifest and the second is a dated window
+    manifest taken with --windows-only, which never replaces the capture. A table of
+    numbers somebody transcribed is the thing this check exists to refuse, and the
+    whole point of that table is that the numbers move.
+    """
+    import json as _json
+
+    first = _json.loads(
+        (root / "measurements" / "usda-probe.json").read_text(encoding="utf-8")
+    )
+    second = _json.loads(
+        (root / "measurements" / "usda-windows-2026-12-05.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    a = {str(w["window"]): w["reports"] for w in first["windows"]}
+    b = {str(w["window"]): w["reports"] for w in second["windows"]}
+    body = readme(root)
+
+    header = "window        {:>12} {:>12}".format(
+        first["captured_on"], second["measured_on"]
+    )
+    assert header in body, header
+    for key in ("current_date", "1", "2", "7", "30"):
+        line = "{:<12} {:>12} {:>12}".format(key, a[key], b[key])
+        assert line in body, line
+
+    # And the claim the prose makes about the pair, rather than a number beside it.
+    assert a["1"] != b["1"]
+    assert b["1"] < b["2"]
+
+
+def test_the_second_window_manifest_did_not_replace_the_capture(root):
+    """A re-probe that overwrites the capture moves every figure this document derives.
+
+    So the dated window manifest records that it left the capture alone, and the
+    capture's own date is still the one the document publishes.
+    """
+    import json as _json
+
+    second = _json.loads(
+        (root / "measurements" / "usda-windows-2026-12-05.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert second["capture_replaced"] is False
+    assert second["reproducible"] is False
+    capture = _json.loads(
+        (root / "fixtures" / "usda-published-7.json").read_text(encoding="utf-8")
+    )
+    from ingest import doc_dates
+
+    assert doc_dates.capture_date(capture) == "2026-11-26"
+
+
+def test_the_readme_does_not_argue_from_the_size_of_a_window(root):
+    """The sentence that was there and had to go.
+
+    It read that the thirty day window holds 957 against 242 in the last day, so a
+    month is not four times a week. The second reading answered 961 against 15, which
+    would have made it sixty four times a week. The ratio was never a property of the
+    service.
+    """
+    body = readme(root)
+    assert "a month is not four times a week" not in body
+    assert "Do not read anything into the size of a window" in body

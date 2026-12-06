@@ -169,6 +169,47 @@ def expected(m):
             sf["defects"], sf["defects_planted"], sf["defects_refused"],
             sf["defects_naming_the_expected_reason"],
             sf["defects_that_trip_a_second_rule"]))
+    cv, db = m["cost_variance"], m["dbt_project"]
+    out.append(
+        "market series %d rows %d months %d newest %s, bases needing conversion %d" % (
+            cv["price_series"], cv["price_rows_in_the_capture"], cv["months_covered"],
+            cv["newest_month"], cv["bases_needing_conversion"]))
+    out.append("standard costs within two percent of market %d of %d" % (
+        cv["standard_costs_within_two_percent_of_market"], len(cv["agreement"])))
+    out.append("  item         standard  reference  share apart")
+    for a in cv["agreement"]:
+        out.append("  %-12s %8s %10s %12s" % (
+            a["item_code"], a["standard_unit_cost"], a["reference_unit_price"],
+            a["share_apart"]))
+    out.append("cost variance arms")
+    out.append(
+        "  arm                        suspects  unpriced  egg gap   theoretical"
+        "     actual    usage var    price var  unaccounted")
+    for a in cv["arms"]:
+        tt = a["totals"]
+        out.append("  %-26s %8s %9s %8s %13s %10s %12s %12s %12s" % (
+            a["arm"], a["basis_suspects"], a["unpriced_menu_items"],
+            a["egg_price_gap_share"], tt["theoretical_cost"], tt["actual_cost"],
+            tt["usage_variance"], tt["price_variance"], tt["unaccounted"]))
+    out.append("  items below theoretical usage %d, unaccounted share of total %s" % (
+        cv["items_below_theoretical_usage"],
+        cv["unaccounted_share_of_total_variance"]))
+    out.append(
+        "dbt models %d seeds %d source tables %d source columns %d model schemas %d" % (
+            db["models"], db["seeds"], db["source_tables"], db["source_columns"],
+            db["model_schemas"]))
+    out.append(
+        "dbt rules %d of which %d reconcile against the warehouse, %d fully covered,"
+        " %d findings" % (
+            db["rules"], db["reconciliation_rules"],
+            db["rules_with_full_collection_coverage"],
+            db["findings_on_the_committed_project"]))
+    out.append(
+        "dbt defects %d of which %d planted %d refused %d naming the reason, %d"
+        " trip a second rule" % (
+            db["defects"], db["defects_planted"], db["defects_refused"],
+            db["defects_naming_the_expected_reason"],
+            db["defects_that_trip_a_second_rule"]))
     return out
 
 
@@ -210,11 +251,22 @@ def test_every_printed_number_appears_in_the_manifest(root, tmp_path):
     # three, because it splits on the hyphen and takes the month for a negative integer.
     # So a date the manifest holds is removed from the line before the scan rather than
     # added to the allowed set, which would also excuse a wrong month.
-    dates = sorted((v for v in values if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v))), key=len)
+    # Widened on 2026-12-05 from a full date to any manifest string that carries a
+    # digit. A year-month like 2026-10 read as a negative month and an item code like
+    # BF-GRND-81 read as a negative eighty one, and neither is a figure. Removing the
+    # string rather than allowing the token is still the stricter choice, because a
+    # wrong month or a wrong code fails the line for line check above.
+    dates = sorted(
+        (str(v) for v in values
+         if isinstance(v, str) and re.search(r"\d", v)
+         and not re.fullmatch(r"-?\d+(\.\d+)?", v)),
+        key=len, reverse=True,
+    )
     # The header rows are labels and the widths carry no figures.
     unsourced = []
     for line in stdout.splitlines():
-        if line.startswith("wrote ") or "arm  " in line or "watermark   gate" in line:
+        if (line.startswith("wrote ") or "arm  " in line
+                or "watermark   gate" in line or "item         standard" in line):
             continue
         for known in dates:
             line = line.replace(known, "")

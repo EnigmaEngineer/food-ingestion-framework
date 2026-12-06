@@ -55,6 +55,14 @@ contracts/*.yaml ──► scripts/onboard.py ──► control table
   ingest/units.py converts a declared range into canonical units for the row checks
 
   USDA Market News ──► ingest/usda.py ──► catalogue rows, watermark on the publish stamp
+
+  BLS average prices ──► ingest/market.py ──► price per invoice unit, basis per series
+                                 │             per_invoice_unit is 12 for eggs
+                                 ▼
+  recipe seed ──► ingest/cost.py ──► usage variance, price variance, residual
+   standard costs      │      dbt/models/marts is the same arithmetic in SQL
+                       ▼
+                  cost.waste, cost.basis_suspects
 ```
 
 ## The finding worth reading first
@@ -92,17 +100,18 @@ carries two planted defects, one per collection. One edit that empties one colle
 fills another gets refused for two reasons at once and grades neither of them.
 
 ```
-contracts 5 columns 36 findings 0
+contracts 6 columns 43 findings 0
 rules 10 of which 5 read two collections, 10 fully covered
-planted defects 71 of 75 pairs, 71 refused, 71 with the expected detail
+planted defects 86 of 90 pairs, 86 refused, 86 with the expected detail
 generated rows sales 210 invoices 84 counts 60 recipe 6
 ```
 
-Four of the seventy five pairs could not be planted. `usda_market_reports` declares no measured
+Four of the ninety pairs could not be planted. `usda_market_reports` declares no measured
 quantity, so the unit and range defects have nothing to edit in it. Those four rows stay in
 the output carrying their reason, because a skipped defect reads exactly like a killed one.
-`vendor_orders` is the newest contract and it added fifteen plantable pairs without
-adding a rule. That is the framework's own claim holding up under its own measurement.
+`market_average_prices` is the newest contract and it added fifteen plantable pairs without
+adding a rule, which is the same number `vendor_orders` added before it. That is the
+framework's own claim holding up under its own measurement twice.
 
 ## What the public USDA endpoints actually give you
 
@@ -117,9 +126,35 @@ current_date        1         1    1       1            0
 30                957       957  957     957           81
 ```
 
-Every row in every window carries a distinct report title. The 30 day window holds 957
-reports against 242 in the last day, so a month is not four times a week. The feed returns
-the latest publish of each report inside the window rather than every publish event.
+Every row in every window carries a distinct report title. The feed returns the latest
+publish of each report inside the window rather than every publish event.
+
+**Do not read anything into the size of a window.** That table is the capture committed
+on 2026-11-26 and the counts in it are a property of the hour it was taken. The same
+five windows were read again on 2026-12-05 and the second reading is committed beside
+the first, in `measurements/usda-windows-2026-12-05.json`.
+
+```
+window          2026-11-26   2026-12-05
+current_date            1            2
+1                     242           15
+2                     292          354
+7                     660          804
+30                    957          961
+```
+
+The one day window answered 242 and then 15. The seven day window went from 660 to 804
+while the thirty day window barely moved. On the second reading the one day window is
+smaller than the two day window by a factor of twenty three. An earlier version of this
+file argued from the ratio between two of these numbers and that argument was
+worthless.
+
+What survives both readings is the structural claim. These are two different endpoints
+answering two different questions, the feed is a snapshot keyed by report rather than a
+log of publishes, and a count falling between two readings is the clearest evidence of
+that available. A client keeps the windows distinct and reads no magnitude off any of
+them. The 2026-12-05 reading was taken with `--windows-only`, so the committed capture and
+every figure this document derives from it are untouched.
 
 That decides how the loader works. A watermark over `publishedDateMilliseconds` moves
 forward correctly and cannot reconstruct what an earlier version of a report said, so a
@@ -290,10 +325,14 @@ workflow definitions, where a valid workflow doing the wrong thing in the wrong 
 the only kind of defect there is.
 
 ```
-azure configuration 7 files 59 blocks 3 activities, 0 findings
+azure configuration 7 files 65 blocks 3 activities, 0 findings
 azure rules 14 of which 5 read two collections, 14 fully covered
 azure defects 22 planted 22 refused 22 naming the reason, 1 trip a second rule
 ```
+
+The block count includes `snowflake.tf`, because both rule modules glob the same
+configuration directory. It moved from 59 to 65 when the three landing tables were added
+and no azurerm rule has a finding on any of them.
 
 It reads 3 workflow definitions carrying 25 actions between them, counting the ones
 nested inside a loop or a switch. A rule that only read the top level would report clean
@@ -429,6 +468,122 @@ these arms is `ingest/checks.py` rather than the warehouse. So in the deployed v
 this design the thing that sees a resend is a `MERGE` on the key or a scheduled query
 counting distinct keys against rows. Neither is written and both are in the limitations.
 
+## Food cost, split into a usage half and a price half
+
+Theoretical cost against actual, waste, and supplier price variance against market
+prices. `dbt/` is the deployable half and `ingest/cost.py` is the same arithmetic in
+Python, which is the half the checks grade.
+
+A single number saying food cost came in over theoretical tells a kitchen nothing,
+because two different things produce it. They used more than the recipe says, or they
+paid more than the standard cost says. Those have different owners.
+
+```
+usage variance = (actual quantity used - theoretical quantity) * standard unit cost
+price variance = (actual unit price - reference unit price) * actual quantity
+```
+
+Actual usage is the inventory identity and not the purchase total. Opening plus
+purchases minus closing. Buying a pallet in week one does not mean it was eaten in
+week one.
+
+The two halves reconcile to the total variance only when the standard cost and the
+market reference are the same number. They are not, so the residual is kept as a
+column rather than folded into one of the halves. It is the standard cost drifting
+away from the market, which is a third thing with an owner of its own.
+
+```
+market series 6 rows 60 months 10 newest 2026-10, bases needing conversion 1
+standard costs within two percent of market 4 of 6
+  item         standard  reference  share apart
+  BF-GRND-81       6.75      6.755      0.00074
+  CH-BRST-BL        4.1      4.099     0.000244
+  EG-LRGE-15       0.19   0.193333      0.01724
+  FL-APUR-50       0.54      0.536     0.007463
+  PO-RUSS-50       0.78      2.084      0.62572
+  TO-ROMA-25       1.32       0.99     0.333333
+cost variance arms
+  arm                        suspects  unpriced  egg gap   theoretical     actual    usage var    price var  unaccounted
+  committed                         2         0 -0.002084      14953.89   27239.05     10960.04      -704.81      2029.93
+  basis_conversion_dropped          3         0 -0.91684      14953.89   27239.05     10960.04     -4705.49      6030.61
+  one_inventory_count               2         0 -0.002084      14953.89   26579.39     10341.41      -704.81       1988.9
+  menu_item_with_no_recipe          2         1 -0.002084      13080.99   27239.05     12832.94      -704.81      2029.93
+  items below theoretical usage 1, unaccounted share of total 0.165234
+```
+
+### The price half is not worth what it looks like
+
+Four of the six standard costs sit within two percent of the published market price.
+The generator draws each invoice line at 0.9 to 1.15 of the standard cost, so for
+those four items the price variance is measuring that multiplier and nothing else. All
+four measured gaps fall inside the band. A reader who takes the figure as a
+procurement result has been misled by arithmetic that is correct.
+
+The two items that disagree are the ones where the real world disagrees. White
+potatoes retail against russet wholesale, and field tomatoes retail against roma. The
+basis check flags both and neither is a basis error, so every finding it returns on
+the committed data is a false positive.
+
+Its one true positive only shows up in the control arm. Eggs are published per dozen
+and invoiced per each, and dropping that one division moves the egg price gap from
+minus 0.2 percent to minus 91.7 percent on an item priced correctly. Nothing else in
+this repository sees it, because both numbers are valid dollar amounts inside the
+declared range. That is why the basis lives in `ingest/market.py` as a field with a
+reason attached rather than being assumed to be one.
+
+### What the market reference is
+
+The USDA Market News row endpoint carries the prices and refuses an unauthenticated
+caller. Probed again on 2026-12-05 and it still answers 403. No scheduled build here
+handles a credential, so that endpoint is out permanently.
+
+The reference is the BLS average price series under `publicAPI/v1`, which needs no key
+and publishes a dollar price per unit per month for each of the six items. It is
+monthly, so there is no daily market price for anything and a daily food cost report
+compares against the most recently published month. The lag is a property of the
+source. It is also a retail average across US cities, and a distributor's wholesale
+cost is a different number.
+
+## The dbt project, and what parse turned out not to grade
+
+```
+python3 -m pytest -q                              the rules below, no dbt needed
+dbt parse --profiles-dir . --target duckdb        exit 0
+dbt parse --profiles-dir . --target snowflake     exit 0
+dbt/fixtures/undeclared_source: dbt parse         exit 2, source 'raw.supplier_invoces'
+                                                  which was not found
+```
+
+`dbt parse` resolved every relation against the Snowflake adapter with no credentials
+and exited zero. Every schema it resolved into was a schema no Terraform resource
+created, and four of the source column names did not exist on the table the
+configuration declares. Parse grades a project against itself. The warehouse is in
+another tool and parse never connects to it.
+
+So `ingest/dbt_rules.py` reads both sides. Four of its eleven rules are the
+reconciliation and each of those gets a planted defect on the dbt side and a second
+one on the Terraform side, because breaking the model and breaking the warehouse are
+different failures.
+
+```
+dbt models 11 seeds 2 source tables 4 source columns 25 model schemas 3
+dbt rules 11 of which 4 reconcile against the warehouse, 11 fully covered, 0 findings
+dbt defects 15 of which 15 planted 15 refused 15 naming the reason, 0 trip a second rule
+```
+
+On its first run against a project that parsed clean it returned eleven findings.
+Three model schemas nothing created. Three source tables nothing declared. Four column
+names that were not on the table. And a database name in the profile that was not the
+database the configuration builds. The landing table carried a comment saying its shape
+follows `contracts/supplier_invoices.yaml` and four of its columns were not in that
+contract at all.
+
+The rule module had a defect of its own on that run too. It keyed the schema files by
+file name, and both `models/marts/schema.yml` and `models/staging/schema.yml` are
+called `schema.yml`. One overwrote the other and seven described models came back as
+undescribed. A rule refusing a project that was correct is how the last one of these
+was found too.
+
 ## The dates this document publishes
 
 Three files hold the date the USDA capture was taken. The capture states it in
@@ -449,13 +604,13 @@ against each other cannot see.
 
 ## Checks
 
-495 checks, none skipped.
+586 checks, none skipped.
 
 ```
 python3 -m pytest -q
 ```
 
-The counts and digests above were derived on 2026-12-02 by `scripts/measure.py`. The
+The counts and digests above were derived on 2026-12-05 by `scripts/measure.py`. The
 window table is the probe manifest and it carries the date the capture was taken, which
 the capture file states itself.
 
@@ -498,8 +653,33 @@ than republishing a number.
   two decimal places rather than a guarantee.
 - A row lost to the watermark boundary is only measured at the newest stamp. A row sharing
   a stamp in the middle of a window has the same exposure and no arm reaches it.
-- The real source is a catalogue rather than prices. Supplier price variance against market
-  prices needs the keyed endpoint and this build holds no key.
+- The USDA catalogue carries no prices and the USDA row endpoint needs a key this build
+  does not hold. The price comparison is against the BLS average price series instead.
+  That source is keyless and it is monthly rather than daily. It is also a retail
+  average rather than a wholesale cost. Two of the six items are a different product on
+  each side and the comparison says so rather than reporting a variance.
+- The price variance is measuring the generator on four of six items, because their
+  standard costs already sit on the published market price. Measured above rather than
+  argued. A corpus whose base prices did not come from a retail average is the thing
+  that would settle it.
+- The basis check cannot tell a basis error from two different products. Every finding
+  it returns on the committed data is the second kind, and its threshold of 0.25 is a
+  judgement rather than a measured bound.
+- Nothing lands the BLS rows into the warehouse. `scripts/probe_market.py` writes a
+  capture and the dbt project sources a `market_average_prices` table that no COPY
+  statement fills. The Terraform declares it and that is as far as it goes.
+- Everything in the cost model is at item grain across all stores. Sales carry a store
+  and invoices do not, because the distributor bills the group, so there is no per store
+  food cost here. An invoice carrying a delivery location is what would fix it and no
+  source in this project has one.
+- `dbt deps` cannot reach the package registry from the machine this is built on, so
+  the two generic tests this project needed are written under `dbt/macros` instead of
+  taken from `dbt_utils`. `packages.yml` declares nothing on purpose.
+- No dbt model has ever been run. `dbt parse` resolves the graph and the relation names
+  and executes no SQL, so every model here is graded by parse, by the text rules and by
+  the Python twin in `ingest/cost.py`. Whether the SQL returns what the Python returns
+  is not checked by anything, and a duckdb run against the generated rows is the cheap
+  thing that would check it.
 - `scripts/probe_usda.py` is the only thing that touches the network, and its counts are a
   property of the date they were taken. They are kept in a separate manifest that says so.
 - The control table is sqlite. In Snowflake it is a table in a control schema with the same
