@@ -368,9 +368,24 @@
  "contract_rules": {
   "per_rule": [
    {
+    "covered": 2,
+    "read": 2,
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "a_declared_unit_column_is_a_declared_string_column"
+   },
+   {
     "covered": 1,
     "read": 1,
     "rule": "every_column_declares_a_known_type"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_identity_names_declared_numeric_columns"
    },
    {
     "covered": 2,
@@ -418,13 +433,20 @@
     "rule": "the_watermark_column_is_declared_and_orderable"
    }
   ],
-  "rules": 10,
-  "rules_reading_two_collections": 5,
-  "rules_with_full_collection_coverage": 10
+  "rules": 13,
+  "rules_reading_two_collections": 8,
+  "rules_with_full_collection_coverage": 13
  },
  "contracts": {
-  "contracts": 6,
+  "contracts": 9,
   "per_contract": [
+   {
+    "columns": 6,
+    "connector": "logic_app_http_oauth",
+    "findings": 0,
+    "numeric_columns": 1,
+    "source_id": "cold_chain_readings"
+   },
    {
     "columns": 5,
     "connector": "data_factory_sql_server",
@@ -461,14 +483,28 @@
     "source_id": "usda_market_reports"
    },
    {
+    "columns": 9,
+    "connector": "data_factory_blob",
+    "findings": 0,
+    "numeric_columns": 3,
+    "source_id": "vendor_credits"
+   },
+   {
     "columns": 7,
     "connector": "logic_app_http_oauth",
     "findings": 0,
     "numeric_columns": 2,
     "source_id": "vendor_orders"
+   },
+   {
+    "columns": 6,
+    "connector": "logic_app_sftp",
+    "findings": 0,
+    "numeric_columns": 1,
+    "source_id": "waste_log"
    }
   ],
-  "total_columns": 43,
+  "total_columns": 64,
   "total_findings": 0
  },
  "control_table": {
@@ -477,7 +513,7 @@
    0.0,
    163771.95
   ],
-  "sources_registered": 6,
+  "sources_registered": 9,
   "watermark_after_a_breaking_load": "2026-10-14T06:30:00",
   "watermark_after_a_passing_load": "2026-10-14T06:30:00",
   "watermark_survives_reregistration": true
@@ -807,6 +843,197 @@
    }
   ]
  },
+ "drift_quarantine": {
+  "a_band_is_declared_on_quantity": false,
+  "advisory_kinds": 2,
+  "arms": [
+   {
+    "arm": "no_drift",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": false,
+    "declared_unit_change": 0,
+    "drifted": false,
+    "held": false,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "the committed corpus, second half",
+    "rows": 42,
+    "rows_landed": 42,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 0,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "eggs_switch_to_pounds",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": true,
+    "declared_unit_change": 1,
+    "drifted": true,
+    "held": true,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "one group changes to the other permitted unit",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "declared_kg",
+    "baseline_shift_groups": 6,
+    "caught_by_anything": true,
+    "declared_unit_change": 6,
+    "drifted": true,
+    "held": true,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "the unit field says kg, which the contract does not permit",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 1,
+    "verdict": "hold"
+   },
+   {
+    "arm": "silent_kg_consistent",
+    "baseline_shift_groups": 6,
+    "caught_by_anything": true,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": true,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "quantity down, price up, money held, unit field stale",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "silent_kg_partial",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": true,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": true,
+    "identity_break": 1,
+    "identity_row_break": 0,
+    "note": "only the quantity field moved, so the money stops reconciling",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "ounces_second_half",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": true,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": true,
+    "identity_break": 1,
+    "identity_row_break": 0,
+    "note": "the loud direction, partly caught by the range alone",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 18,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "silent_kg_cold_start",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": false,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": false,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "the same silent batch against a source with no history",
+    "rows": 42,
+    "rows_landed": 42,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 0,
+    "unbaselined_groups": 6,
+    "unpermitted_declared_unit": 0,
+    "verdict": "pass"
+   }
+  ],
+  "arms_graded_over_rows": 42,
+  "baseline_built_from_rows": 42,
+  "baseline_groups": 6,
+  "baseline_loads": 1,
+  "clean_arms": 2,
+  "clean_arms_that_landed_every_row": 2,
+  "cold_chain": {
+   "arms": [
+    {
+     "arm": "cold_chain_as_generated",
+     "baseline_shift_groups": 0,
+     "caught_by_anything": false,
+     "declared_unit_change": 0,
+     "drifted": false,
+     "held": false,
+     "identity_break": 0,
+     "identity_row_break": 0,
+     "note": "two of five trucks report Celsius and both are permitted",
+     "rows": 240,
+     "rows_landed": 240,
+     "rows_out_of_range": 0,
+     "rows_quarantined": 0,
+     "unbaselined_groups": 0,
+     "unpermitted_declared_unit": 0,
+     "verdict": "pass"
+    },
+    {
+     "arm": "cold_chain_truck_relabels",
+     "baseline_shift_groups": 0,
+     "caught_by_anything": true,
+     "declared_unit_change": 1,
+     "drifted": true,
+     "held": true,
+     "identity_break": 0,
+     "identity_row_break": 0,
+     "note": "one Celsius truck starts claiming Fahrenheit for the same readings",
+     "rows": 240,
+     "rows_landed": 0,
+     "rows_out_of_range": 0,
+     "rows_quarantined": 240,
+     "unbaselined_groups": 0,
+     "unpermitted_declared_unit": 0,
+     "verdict": "hold"
+    }
+   ],
+   "rows": 240,
+   "rows_reporting_celsius": 96,
+   "temperature_family_is_additive": false
+  },
+  "drifted_arms": 7,
+  "drifted_arms_caught_by_nothing": 1,
+  "policy_kinds": 10,
+  "policy_kinds_holding_the_batch": 5,
+  "quantity_total_families": [
+   "count",
+   "weight"
+  ],
+  "quantity_total_is_cross_family": true,
+  "unknown_kind_disposition": "hold_batch"
+ },
  "generators": {
   "inventory_count_rows": 60,
   "inventory_count_sha256": "78058f76ae3a8400c48066e9cd43564a94ba7ad63f89bfdf6c4ec2fa73bcd4a6",
@@ -912,6 +1139,8 @@
   "generators",
   "batch_checks",
   "unit_drift",
+  "drift_quarantine",
+  "onboarding",
   "usda_catalogue",
   "control_table",
   "incremental_load",
@@ -924,14 +1153,178 @@
   "dbt_project",
   "document_dates"
  ],
- "measured_on": "2026-12-05",
+ "measured_on": "2026-12-06",
+ "onboarding": {
+  "configuration_only": 2,
+  "needed_a_module_change": 1,
+  "per_source": [
+   {
+    "columns_declared": 6,
+    "comment_lines": 6,
+    "configuration_only": true,
+    "findings_against_the_earlier_unit_table": 0,
+    "findings_now": 0,
+    "first_finding_against_the_earlier_unit_table": null,
+    "modules": [],
+    "modules_changed": 0,
+    "numeric_columns": 1,
+    "source_id": "waste_log",
+    "yaml_lines": 37
+   },
+   {
+    "columns_declared": 9,
+    "comment_lines": 5,
+    "configuration_only": true,
+    "findings_against_the_earlier_unit_table": 0,
+    "findings_now": 0,
+    "first_finding_against_the_earlier_unit_table": null,
+    "modules": [],
+    "modules_changed": 0,
+    "numeric_columns": 3,
+    "source_id": "vendor_credits",
+    "yaml_lines": 49
+   },
+   {
+    "columns_declared": 6,
+    "comment_lines": 19,
+    "configuration_only": false,
+    "findings_against_the_earlier_unit_table": 3,
+    "findings_now": 0,
+    "first_finding_against_the_earlier_unit_table": "a_declared_unit_column_is_a_declared_string_column: column temperature permits unit degC which is not a known unit",
+    "modules": [
+     "ingest/units.py"
+    ],
+    "modules_changed": 1,
+    "numeric_columns": 1,
+    "source_id": "cold_chain_readings",
+    "yaml_lines": 50
+   }
+  ],
+  "refused_by_the_earlier_unit_table": 1,
+  "sources_onboarded": 3
+ },
  "planted_defects": {
-  "defects_that_trip_a_second_rule": 12,
-  "expected_detail_found": 86,
-  "pairs": 90,
-  "planted": 86,
-  "refused": 86,
+  "defects_that_trip_a_second_rule": 26,
+  "expected_detail_found": 143,
+  "pairs": 189,
+  "planted": 143,
+  "refused": 143,
   "unplantable": [
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "pos_sales"
+   },
    {
     "defect": "numeric_column_loses_its_unit",
     "rule": "every_numeric_column_declares_a_unit",
@@ -951,6 +1344,101 @@
     "defect": "numeric_column_range_is_inverted",
     "rule": "every_numeric_column_declares_a_plausible_range",
     "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_credits"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_credits"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "waste_log"
    }
   ]
  },
@@ -1383,8 +1871,8 @@
     "control_total_ratio": 16.0,
     "factor": 16.0,
     "rows": 84,
-    "rows_caught_by_range": 46,
-    "share_caught": 0.5476,
+    "rows_caught_by_range": 38,
+    "share_caught": 0.4524,
     "type_mismatches": 0
    }
   ],

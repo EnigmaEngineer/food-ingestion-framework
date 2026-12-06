@@ -31,6 +31,8 @@ sys.path.insert(0, str(ROOT))
 from ingest import (  # noqa: E402
     arrivals,
     checks,
+    drift,
+    quarantine,
     connectors,
     contract,
     control,
@@ -49,11 +51,12 @@ from ingest import (  # noqa: E402
     snowflake_rules,
     source_db,
     stage_load,
+    units,
     transport,
     usda,
 )
 
-MEASURED_ON = "2026-12-05"
+MEASURED_ON = "2026-12-06"
 
 CONTRACT_DIR = ROOT / "contracts"
 CAPTURE = ROOT / "fixtures" / "usda-published-7.json"
@@ -1169,6 +1172,221 @@ def dbt_project_section():
     }
 
 
+
+def _kg_arms(rows):
+    """The three ways a pound to kilogram switch can reach a batch.
+
+    Separated because they are caught by three different checks and collapsing them
+    into one arm would report an average of a catch and a miss.
+    """
+    declared = []
+    consistent = []
+    partial = []
+    for row in rows:
+        money = row["extended_cost"]
+        qty = round(row["quantity"] / KG_PER_LB, 4)
+        price = round(money / qty, 4)
+
+        honest = dict(row)
+        honest["quantity"] = qty
+        honest["unit_price"] = price
+        honest["quantity_unit"] = "kg"
+        declared.append(honest)
+
+        silent = dict(row)
+        silent["quantity"] = qty
+        silent["unit_price"] = price
+        consistent.append(silent)
+
+        half = dict(row)
+        half["quantity"] = qty
+        partial.append(half)
+    return declared, consistent, partial
+
+
+def _drift_arm(label, doc, rows, baseline, note, unit_baseline=None, drifted=True):
+    verdict = checks.grade_batch(doc, rows)
+    findings = drift.grade_batch(doc, rows, baseline, unit_baseline)
+    routed = quarantine.route(doc["source_id"], rows, verdict, findings)
+    by_kind = {}
+    for f in findings:
+        by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
+    counts = routed.counts
+    return {
+        "arm": label,
+        "rows": len(rows),
+        "rows_out_of_range": verdict.counts["by_kind"].get("out_of_range", 0),
+        "unpermitted_declared_unit": by_kind.get("unpermitted_declared_unit", 0),
+        "declared_unit_change": by_kind.get("declared_unit_change", 0),
+        "identity_break": by_kind.get("identity_break", 0),
+        "identity_row_break": by_kind.get("identity_row_break", 0),
+        "baseline_shift_groups": by_kind.get("baseline_shift", 0),
+        "unbaselined_groups": by_kind.get("unbaselined_group", 0),
+        "rows_landed": counts["rows_landed"],
+        "rows_quarantined": counts["rows_quarantined"],
+        "held": counts["held"],
+        "verdict": counts["verdict"],
+        "drifted": drifted,
+        "caught_by_anything": bool(
+            verdict.counts["by_kind"].get("out_of_range", 0)
+            or by_kind.get("unpermitted_declared_unit", 0)
+            or by_kind.get("declared_unit_change", 0)
+            or by_kind.get("identity_break", 0)
+            or by_kind.get("baseline_shift", 0)
+        ),
+        "note": note,
+    }
+
+
+def drift_quarantine_section(docs):
+    """What each drift check catches, and the route each finding takes.
+
+    The table is the deliverable rather than any one number. Every arm changes the
+    quantity column by the factor a real unit switch moves it by and leaves the contract
+    alone, so the bound stays where the review put it. What differs between the arms is
+    how much else the supplier's extract changed with it, and that is what decides which
+    check can see it.
+
+    The baseline comes from the first half of the corpus and every arm is graded over
+    the second half, so the trailing median is built from loads that were accepted and
+    the arm is a load arriving after them. Building it from the same rows being graded
+    would compare a batch against itself.
+    """
+    doc = docs["supplier_invoices"]
+    rows = generate.supplier_invoices()
+    days = sorted({r["invoiced_at"][:10] for r in rows})
+    cut = days[len(days) // 2]
+    earlier = [r for r in rows if r["invoiced_at"][:10] < cut]
+    later = [r for r in rows if r["invoiced_at"][:10] >= cut]
+
+    conn = control.open_control(":memory:")
+    control.register_source(conn, doc, "contracts/supplier_invoices.yaml")
+    medians = drift.group_medians(earlier, "unit_price", ["item_code"])
+    control.write_baseline(conn, doc["source_id"], "unit_price", medians)
+    baseline = control.read_baseline(conn, doc["source_id"], "unit_price")
+    control.write_baseline(
+        conn,
+        doc["source_id"],
+        "quantity",
+        drift.group_medians(earlier, "quantity", ["item_code"]),
+        drift.group_units(earlier, "quantity_unit", ["item_code"]),
+    )
+    unit_baseline = control.read_baseline(conn, doc["source_id"], "quantity")
+
+    declared, consistent, partial = _kg_arms(later)
+    loud = checks.relabel_unit(later, "quantity", OZ_PER_LB)
+    egg_switch = []
+    for row in later:
+        copied = dict(row)
+        if row["item_code"] == "EG-LRGE-15":
+            copied["quantity_unit"] = "lb"
+        egg_switch.append(copied)
+
+    arms = [
+        _drift_arm("no_drift", doc, later, baseline,
+                   "the committed corpus, second half", unit_baseline, drifted=False),
+        _drift_arm("eggs_switch_to_pounds", doc, egg_switch, baseline,
+                   "one group changes to the other permitted unit", unit_baseline),
+        _drift_arm("declared_kg", doc, declared, baseline,
+                   "the unit field says kg, which the contract does not permit",
+                   unit_baseline),
+        _drift_arm("silent_kg_consistent", doc, consistent, baseline,
+                   "quantity down, price up, money held, unit field stale", unit_baseline),
+        _drift_arm("silent_kg_partial", doc, partial, baseline,
+                   "only the quantity field moved, so the money stops reconciling",
+                   unit_baseline),
+        _drift_arm("ounces_second_half", doc, loud, baseline,
+                   "the loud direction, partly caught by the range alone", unit_baseline),
+        _drift_arm("silent_kg_cold_start", doc, consistent, {},
+                   "the same silent batch against a source with no history", {}),
+    ]
+
+    cold = docs["cold_chain_readings"]
+    cold_rows = generate.cold_chain_readings()
+    celsius_rows = sum(1 for r in cold_rows if r["temperature_unit"] == "degC")
+    cold_conn = control.open_control(":memory:")
+    control.register_source(cold_conn, cold, "contracts/cold_chain_readings.yaml")
+    control.write_baseline(
+        cold_conn,
+        cold["source_id"],
+        "temperature",
+        drift.group_medians(cold_rows, "temperature", ["truck_id"]),
+        drift.group_units(cold_rows, "temperature_unit", ["truck_id"]),
+    )
+    cold_baseline = control.read_baseline(cold_conn, cold["source_id"], "temperature")
+    switched = []
+    for row in cold_rows:
+        copied = dict(row)
+        if row["truck_id"] == "TRK-404":
+            copied["temperature_unit"] = "degF"
+        switched.append(copied)
+    cold_arms = [
+        _drift_arm("cold_chain_as_generated", cold, cold_rows, {},
+                   "two of five trucks report Celsius and both are permitted",
+                   cold_baseline, drifted=False),
+        _drift_arm("cold_chain_truck_relabels", cold, switched, {},
+                   "one Celsius truck starts claiming Fahrenheit for the same readings",
+                   cold_baseline),
+    ]
+
+    quantity_band = any(
+        c.get("baseline_band")
+        for c in doc["columns"]
+        if isinstance(c, dict) and c["name"] == "quantity"
+    )
+    quantity_total = checks.control_total(doc, later, "quantity")
+
+    every_arm = arms + cold_arms
+    clean = [a for a in every_arm if not a["drifted"]]
+
+    return {
+        "baseline_loads": 1,
+        "baseline_groups": len(medians),
+        "baseline_built_from_rows": len(earlier),
+        "arms_graded_over_rows": len(later),
+        "arms": arms,
+        # Counted over the arms that actually carry drift. The clean arm catching
+        # nothing is the check working and folding it into a miss count would report a
+        # pass as a failure.
+        "drifted_arms": sum(1 for a in every_arm if a["drifted"]),
+        "drifted_arms_caught_by_nothing": sum(
+            1 for a in every_arm if a["drifted"] and not a["caught_by_anything"]
+        ),
+        "clean_arms": len(clean),
+        "clean_arms_that_landed_every_row": sum(
+            1 for a in clean if a["rows_landed"] == a["rows"]
+        ),
+        "policy_kinds": len(quarantine.POLICY),
+        "policy_kinds_holding_the_batch": sum(
+            1 for v in quarantine.POLICY.values() if v == quarantine.HOLD_BATCH
+        ),
+        "advisory_kinds": len(quarantine.ADVISORY),
+        "unknown_kind_disposition": quarantine.disposition("a_kind_nothing_lists"),
+        "a_band_is_declared_on_quantity": bool(quantity_band),
+        "quantity_total_families": quantity_total["families"],
+        "quantity_total_is_cross_family": quantity_total["cross_family"],
+        "cold_chain": {
+            "rows": len(cold_rows),
+            "rows_reporting_celsius": celsius_rows,
+            "temperature_family_is_additive": units.is_additive("degF"),
+            "arms": cold_arms,
+        },
+    }
+
+
+def onboarding_section():
+    """The cost of adding the three sources, counts only.
+
+    Imports the script rather than copying its arithmetic, because the script is what a
+    reviewer runs by hand and two copies of this would disagree within a week. Wall
+    times stay in that script's stdout and never reach this manifest, which is the
+    2026-10-13 rule.
+    """
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import onboard_cost
+
+    return onboard_cost.section(CONTRACT_DIR)
+
 def build():
     docs, contracts = contract_section()
     manifest = {
@@ -1180,6 +1398,8 @@ def build():
             "generators",
             "batch_checks",
             "unit_drift",
+            "drift_quarantine",
+            "onboarding",
             "usda_catalogue",
             "control_table",
             "incremental_load",
@@ -1198,6 +1418,8 @@ def build():
         "generators": generator_section(),
         "batch_checks": batch_section(docs),
         "unit_drift": unit_drift_section(docs),
+        "drift_quarantine": drift_quarantine_section(docs),
+        "onboarding": onboarding_section(),
         "usda_catalogue": catalogue_section(),
         "control_table": control_section(docs),
         "incremental_load": incremental_load_section(docs),
@@ -1507,6 +1729,67 @@ def report_lines(m):
             db["defects_that_trip_a_second_rule"],
         )
     )
+    dq = m["drift_quarantine"]
+    lines.append(
+        "drift baseline from {} rows over {} groups, arms graded over {} rows".format(
+            dq["baseline_built_from_rows"], dq["baseline_groups"],
+            dq["arms_graded_over_rows"],
+        )
+    )
+    lines.append("drift arms")
+    lines.append(
+        "  arm                         rows  range  unperm  change  ident   base"
+        "  landed   quar   held"
+    )
+    for arm in dq["arms"] + dq["cold_chain"]["arms"]:
+        lines.append(
+            "  {:<26} {:>5} {:>6} {:>7} {:>7} {:>6} {:>6} {:>7} {:>6} {:>6}".format(
+                arm["arm"], arm["rows"], arm["rows_out_of_range"],
+                arm["unpermitted_declared_unit"], arm["declared_unit_change"],
+                arm["identity_break"], arm["baseline_shift_groups"],
+                arm["rows_landed"], arm["rows_quarantined"], str(arm["held"]).lower(),
+            )
+        )
+    lines.append(
+        "  drifted arms {}, caught by nothing {}, clean arms {} of which {} landed"
+        " every row".format(
+            dq["drifted_arms"], dq["drifted_arms_caught_by_nothing"],
+            dq["clean_arms"], dq["clean_arms_that_landed_every_row"],
+        )
+    )
+    lines.append(
+        "quarantine policy {} kinds of which {} hold the batch, {} advisory, an"
+        " unlisted kind holds the batch {}".format(
+            dq["policy_kinds"], dq["policy_kinds_holding_the_batch"],
+            dq["advisory_kinds"],
+            str(dq["unknown_kind_disposition"] == quarantine.HOLD_BATCH).lower(),
+        )
+    )
+    lines.append(
+        "invoice quantity total spans families {}, cross family {}".format(
+            ", ".join(dq["quantity_total_families"]),
+            str(dq["quantity_total_is_cross_family"]).lower(),
+        )
+    )
+    lines.append(
+        "cold chain {} rows of which {} report celsius, temperature additive {}".format(
+            dq["cold_chain"]["rows"], dq["cold_chain"]["rows_reporting_celsius"],
+            str(dq["cold_chain"]["temperature_family_is_additive"]).lower(),
+        )
+    )
+
+    ob = m["onboarding"]
+    lines.append(
+        "onboarding {} sources, {} configuration only, {} needed a module change".format(
+            ob["sources_onboarded"], ob["configuration_only"],
+            ob["needed_a_module_change"],
+        )
+    )
+    lines.append("  source                 yaml  cols  modules  refused before")
+    for row in ob["per_source"]:
+        lines.append("  {:<22} {:>4} {:>5} {:>8} {:>15}".format(
+            row["source_id"], row["yaml_lines"], row["columns_declared"],
+            row["modules_changed"], row["findings_against_the_earlier_unit_table"]))
     return lines
 
 

@@ -210,6 +210,55 @@ def expected(m):
             db["defects"], db["defects_planted"], db["defects_refused"],
             db["defects_naming_the_expected_reason"],
             db["defects_that_trip_a_second_rule"]))
+
+    dq = m["drift_quarantine"]
+    out.append(
+        "drift baseline from %d rows over %d groups, arms graded over %d rows" % (
+            dq["baseline_built_from_rows"], dq["baseline_groups"],
+            dq["arms_graded_over_rows"]))
+    out.append("drift arms")
+    out.append(
+        "  arm                         rows  range  unperm  change  ident   base"
+        "  landed   quar   held")
+    for arm in dq["arms"] + dq["cold_chain"]["arms"]:
+        out.append(
+            "  %-26s %5d %6d %7d %7d %6d %6d %7d %6d %6s" % (
+                arm["arm"], arm["rows"], arm["rows_out_of_range"],
+                arm["unpermitted_declared_unit"], arm["declared_unit_change"],
+                arm["identity_break"], arm["baseline_shift_groups"],
+                arm["rows_landed"], arm["rows_quarantined"],
+                str(arm["held"]).lower()))
+    out.append(
+        "  drifted arms %d, caught by nothing %d, clean arms %d of which %d landed"
+        " every row" % (
+            dq["drifted_arms"], dq["drifted_arms_caught_by_nothing"],
+            dq["clean_arms"], dq["clean_arms_that_landed_every_row"]))
+    out.append(
+        "quarantine policy %d kinds of which %d hold the batch, %d advisory, an"
+        " unlisted kind holds the batch %s" % (
+            dq["policy_kinds"], dq["policy_kinds_holding_the_batch"],
+            dq["advisory_kinds"],
+            str(dq["unknown_kind_disposition"] == "hold_batch").lower()))
+    out.append(
+        "invoice quantity total spans families %s, cross family %s" % (
+            ", ".join(dq["quantity_total_families"]),
+            str(dq["quantity_total_is_cross_family"]).lower()))
+    out.append(
+        "cold chain %d rows of which %d report celsius, temperature additive %s" % (
+            dq["cold_chain"]["rows"], dq["cold_chain"]["rows_reporting_celsius"],
+            str(dq["cold_chain"]["temperature_family_is_additive"]).lower()))
+
+    ob = m["onboarding"]
+    out.append(
+        "onboarding %d sources, %d configuration only, %d needed a module change" % (
+            ob["sources_onboarded"], ob["configuration_only"],
+            ob["needed_a_module_change"]))
+    out.append("  source                 yaml  cols  modules  refused before")
+    for row in ob["per_source"]:
+        out.append("  %-22s %4d %5d %8d %15d" % (
+            row["source_id"], row["yaml_lines"], row["columns_declared"],
+            row["modules_changed"],
+            row["findings_against_the_earlier_unit_table"]))
     return out
 
 

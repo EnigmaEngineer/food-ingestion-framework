@@ -133,11 +133,18 @@ def test_the_unplantable_count_in_the_prose_is_the_manifest(root, manifest):
     The total was the literal word sixty in this check, and adding a fifth contract took
     the pair count to seventy five. So a check written to stop the prose going stale was
     itself the stale thing, and it failed on a README that was right.
+
+    Third instance on 2026-12-06. Three new rules took the pair count to 189 and the
+    spelling helper raised rather than failing, because it stops at ninety nine. The
+    helper's range was the defect both earlier times and extending it again would be the
+    same patch a third time. The prose uses digits past ninety nine instead, which is
+    what the rest of this document does with a figure that size.
     """
     d = manifest["planted_defects"]
-    n = len(d["unplantable"])
+    # Digits for both, because the total passed ninety nine and a sentence mixing a
+    # spelled number with a written one reads worse than either.
     expected = "{} of the {} pairs could not be planted".format(
-        _spelled(n).capitalize(), _spelled(d["pairs"])
+        len(d["unplantable"]), d["pairs"]
     )
     assert expected in readme(root)
 
@@ -299,6 +306,8 @@ def _spelled(n):
         return ONES[n]
     tens, ones = divmod(n, 10)
     return TENS[tens] if not ones else "{} {}".format(TENS[tens], ONES[ones])
+
+
 
 
 def test_the_spelling_helper_covers_the_range_the_prose_uses():

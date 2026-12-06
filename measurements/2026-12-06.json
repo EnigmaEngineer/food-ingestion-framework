@@ -938,7 +938,7 @@
     "verdict": "hold"
    },
    {
-    "arm": "pounds_to_ounces",
+    "arm": "ounces_second_half",
     "baseline_shift_groups": 0,
     "caught_by_anything": true,
     "declared_unit_change": 0,

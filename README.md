@@ -77,13 +77,19 @@ exactly where a review put it.
 ```
   arm                  factor     rows  caught  share   control total ratio
   pounds_to_kilograms  0.453592      84       0     0.0              0.453592
-  pounds_to_ounces        16.0      84      46  0.5476                  16.0
+  pounds_to_ounces        16.0      84      38  0.4524                  16.0
 ```
 
 A supplier moving from pounds to kilograms reports a smaller number for the same goods, so
 every row lands further inside a bound it already passed. The range check sees nothing. The
-same switch in the loud direction is caught on 46 of 84 rows, and even that is only the
+same switch in the loud direction is caught on 38 of 84 rows, and even that is only the
 rows whose original quantity was above 125 pounds.
+
+The loud arm read 46 until 2026-12-06 and the 8 rows it lost were the egg lines. Eggs are
+bought by the each and the contract declared one unit for the whole column, so an egg count
+was being graded against a range written for pounds of flour. The column now declares a
+range per permitted unit and those 8 rows stopped being a catch. Nothing about the finding
+changed and the number it rests on was wrong in the direction that flattered it.
 
 The control total moves by the factor in both directions. That is the whole argument for
 reconciling a control total against the source system on every load rather than trusting a
@@ -91,8 +97,8 @@ per row check, and it is why `load_audit` carries one.
 
 ## What the contract rules grade
 
-Ten rules over the contract document. Five of them fire on an absence rather than on a
-wrong value, which is the case a schema validator cannot reach. A numeric column with no
+Thirteen rules over the contract document. Six of them fire on an absence rather than on
+a wrong value, which is the case a schema validator cannot reach. A numeric column with no
 declared unit is well formed YAML and it is the defect this project exists to catch.
 
 Each rule records how many independent collections it reads, and a rule reading two
@@ -100,18 +106,21 @@ carries two planted defects, one per collection. One edit that empties one colle
 fills another gets refused for two reasons at once and grades neither of them.
 
 ```
-contracts 6 columns 43 findings 0
-rules 10 of which 5 read two collections, 10 fully covered
-planted defects 86 of 90 pairs, 86 refused, 86 with the expected detail
+contracts 9 columns 64 findings 0
+rules 13 of which 8 read two collections, 13 fully covered
+planted defects 143 of 189 pairs, 143 refused, 143 with the expected detail
 generated rows sales 210 invoices 84 counts 60 recipe 6
 ```
 
-Four of the ninety pairs could not be planted. `usda_market_reports` declares no measured
-quantity, so the unit and range defects have nothing to edit in it. Those four rows stay in
-the output carrying their reason, because a skipped defect reads exactly like a killed one.
-`market_average_prices` is the newest contract and it added fifteen plantable pairs without
-adding a rule, which is the same number `vendor_orders` added before it. That is the
-framework's own claim holding up under its own measurement twice.
+46 of the 189 pairs could not be planted, and the share went up on purpose. Three of the thirteen rules grade declarations most contracts do not
+make: a unit column, an identity, a baseline band. A contract that declares none of them
+has nothing for those defects to edit, so the row stays in the output carrying its reason.
+A skipped defect reads exactly like a killed one and that is the only reason the count is
+published rather than the refusal rate.
+
+`usda_market_reports` is still the contract that declares no measured quantity, so the
+unit and range defects have nothing to edit in it either. The three sources added on
+2026-12-06 added fifty three plantable pairs between them without adding a rule.
 
 ## What the public USDA endpoints actually give you
 
@@ -584,6 +593,138 @@ called `schema.yml`. One overwrote the other and seven described models came bac
 undescribed. A rule refusing a project that was correct is how the last one of these
 was found too.
 
+## Drift quarantine, and the one arm nothing catches
+
+The range check in this repository was measured on 2026-11-26 and it caught 0 of 84 rows
+when a supplier switched from pounds to kilograms. A smaller number lands further inside
+a range it already passed. The three checks added on 2026-12-06 work on the batch instead
+of the row, and a route decides what to do about each finding.
+
+Every arm below moves the quantity column by the factor a real switch moves it by and
+leaves the contract alone, so the bound stays where the review put it. What differs is how
+much else the supplier's extract changed with it, and that is what decides which check can
+see it. The baseline is built from the first half of the corpus and every arm is graded
+over the second half, so the trailing median comes from loads that were accepted.
+
+```
+drift baseline from 42 rows over 6 groups, arms graded over 42 rows
+drift arms
+  arm                         rows  range  unperm  change  ident   base  landed   quar   held
+  no_drift                      42      0       0       0      0      0      42      0  false
+  eggs_switch_to_pounds         42      0       0       1      0      0       0     42   true
+  declared_kg                   42      0       1       6      0      6       0     42   true
+  silent_kg_consistent          42      0       0       0      0      6       0     42   true
+  silent_kg_partial             42      0       0       0      1      0       0     42   true
+  ounces_second_half            42     18       0       0      1      0       0     42   true
+  silent_kg_cold_start          42      0       0       0      0      0      42      0  false
+  cold_chain_as_generated      240      0       0       0      0      0     240      0  false
+  cold_chain_truck_relabels    240      0       0       1      0      0       0    240   true
+  drifted arms 7, caught by nothing 1, clean arms 2 of which 2 landed every row
+```
+
+Read the columns rather than the totals.
+
+- **`silent_kg_consistent` is the case the old README said nothing could see.** The
+  supplier bills the same money for the same goods, so the quantity falls by 2.2 and the
+  unit price rises by 2.2 and the extended cost does not move. The range sees nothing. The
+  unit field still says lb, so the unit check sees nothing. The product still reconciles,
+  so the identity sees nothing. The trailing median on the unit price moves by the factor
+  and catches all six groups.
+- **`silent_kg_partial` is caught by the identity and not by the baseline.** Only the
+  quantity field moved, so the money stops reconciling against the product. The price is
+  untouched, which is exactly why the price baseline is quiet.
+- **`silent_kg_cold_start` is the same batch as `silent_kg_consistent` against a source
+  with no history, and nothing catches it.** 42 rows land. This is not a gap somebody
+  forgot. A distributional check needs loads it already accepted, and the first load of a
+  new source is both the moment there is no history and the moment a wrong unit is most
+  likely. The check reports `unbaselined_group` rather than passing silently, and that
+  advisory does not hold the load, because holding every first load of every source would
+  mean no source onboards.
+- **`ounces_second_half` is the loud direction and the range still only gets 18 of 42.** Only
+  the rows whose original quantity was above the bound divided by 16.
+
+### The level check works on the price and not on the quantity
+
+The band on the unit price is 0.7 to 1.4 and it is a measurement rather than a judgement.
+Over 60 seeds and 360 per item comparisons, the clean median ratio for the unit price ran
+from 0.8606 to 1.1855, so the band has margin on both sides and still excludes 0.4536 and
+2.2046. Zero of 360 clean ratios fall outside it.
+
+The same measurement is why there is no band on the quantity. The clean median ratio for
+delivered quantity ran from 0.1957 to 5.0299 over the same 360 comparisons, which straddles
+both unit factors. A band wide enough to avoid firing on an ordinary delivery cannot exclude
+a unit switch. So the check that reaches a quantity unit change does it indirectly, through
+the price that change implies, and a supplier who changed the unit without changing the
+money per unit would be invisible to it.
+
+### Routing, and why a batch level finding cannot be quarantined row by row
+
+```
+quarantine policy 10 kinds of which 5 hold the batch, 2 advisory, an unlisted kind holds the batch true
+invoice quantity total spans families count, weight, cross family true
+cold chain 240 rows of which 96 report celsius, temperature additive false
+```
+
+A per row finding is answered by setting that row aside. A missing field or a wrong type or
+a value outside its range or a repeated key: each is a property of one row. The rest of the
+batch is fine, the good rows land and the watermark advances. A load that refuses in full
+over one bad row turns a supplier's typo into an outage.
+
+A batch level finding cannot be answered that way. A supplier that changed the unit of a
+column changed it for every row, so quarantining 42 of 42 is a refusal carrying more
+bookkeeping than a refusal, and the audit row then reads as a partial success with some
+losses. Those findings hold the load. Nothing lands, the watermark stays put, and the rows
+sit in quarantine under one reason naming the batch.
+
+A finding kind the policy has never heard of holds the batch. The other default is to land
+rows nothing graded, and that is how a check added next week ships and grades nothing.
+
+## What onboarding a source actually cost
+
+The headline claim of this framework is that adding a source is configuration. Three
+sources were added on 2026-12-06 to find out whether that is true.
+
+```
+onboarding 3 sources, 2 configuration only, 1 needed a module change
+  source                 yaml  cols  modules  refused before
+  waste_log                37     6        0               0
+  vendor_credits           49     9        0               0
+  cold_chain_readings      50     6        1               3
+```
+
+Two of the three were one YAML file each and nothing else. `waste_log` reuses the SFTP
+connector the point of sale export already uses. `vendor_credits` reuses the blob connector
+and adds an identity over three of its own columns, which is a declaration and not code.
+
+`cold_chain_readings` was not configuration. The refused column counts what the contract
+rules said about that file against the unit table as it stood the day before, and the first
+of the three is the one that matters:
+
+```
+column temperature declares unit degF which is not a known unit
+```
+
+Every unit in `ingest/units.py` converted by multiplying, and Celsius does not. A table
+holding a single factor per unit has no way to express an offset, and the naive entry for
+Celsius is a plausible looking number that is wrong by 32 at every reading. Nothing in this
+repository would have refused it. An entry now carries a scale and an offset, and a factor
+of 1.0 with an offset of 0.0 means a unit somebody checked rather than one nobody looked at.
+
+The onboarding cost that is not in the table is the drift coverage. After the module change
+the cold chain source still has no working level check. There is no control total, because
+summing n converted readings adds n offsets and the result is not a temperature.
+`units.sum_to_canonical` refuses rather than returning that number. There is no baseline
+band either, because a ratio against a trailing median is a property of the scale and not of
+the quantity: 38 degF and 3.3 degC are the same reading and divide differently. So the only
+level check on that column is its range, and the 2026-11-26 measurement says a range cannot
+see a unit change in the shrinking direction. What does work is the per truck unit check,
+which caught `cold_chain_truck_relabels` on all 240 rows.
+
+A review of all nine contracts takes between 44.6 and 47.3 milliseconds over twelve repeats
+on this machine, which is the Linux VM on the build host running Python 3.10.12. That number
+is in the script's stdout and not in the manifest. A millisecond does not re-derive on
+another machine and a committed figure has to.
+
 ## The dates this document publishes
 
 Three files hold the date the USDA capture was taken. The capture states it in
@@ -604,13 +745,13 @@ against each other cannot see.
 
 ## Checks
 
-586 checks, none skipped.
+625 checks, none skipped.
 
 ```
 python3 -m pytest -q
 ```
 
-The counts and digests above were derived on 2026-12-05 by `scripts/measure.py`. The
+The counts and digests above were derived on 2026-12-06 by `scripts/measure.py`. The
 window table is the probe manifest and it carries the date the capture was taken, which
 the capture file states itself.
 
@@ -641,10 +782,41 @@ than republishing a number.
   auth key by hand, and that key is a credential this repository never holds.
 - The pipeline reconciles a row count and not a sum, because the copy activity reports only
   what it wrote. The measurement above says what that misses.
-- The range check cannot see a unit change in the shrinking direction. A distributional
-  check against a trailing baseline is the mechanism that could, and it is not written.
-- Quarantine is not built. A breaking load is audited and refuses to advance its watermark,
-  and the rows are not routed anywhere yet.
+- The range check still cannot see a unit change in the shrinking direction. The
+  distributional check that can is written now and it works on the unit price rather than
+  on the quantity, because the clean ratio for delivered quantity straddles both unit
+  factors. A supplier changing the unit without changing the money per unit is invisible to
+  every check here.
+- The baseline check has nothing to say about the first load of a source. Measured rather
+  than described: `silent_kg_cold_start` lands 42 of 42 rows. The advisory naming the
+  missing baseline does not hold the load, on the grounds that holding every first load
+  would mean no source onboards, and that is a judgement rather than a measurement.
+- The band of 0.7 to 1.4 was measured against this repository's generator, where the unit
+  price is drawn from a fixed interval around a base cost. A real supplier's pricing moves
+  for reasons a seeded uniform draw does not have, so the zero false positives over 360
+  comparisons is a property of the corpus. A year of real invoices is the thing that would
+  settle it.
+- The quarantine table holds rows and nothing replays them. `release_quarantined` marks a
+  reviewer's decision and does not land anything, which is deliberate, and the consequence
+  is that there is no path from a released row into the target table.
+- Nothing in `ingest/stage_load.py` calls the route yet. The quarantine and baseline tables
+  exist, the policy is graded, and the loader still audits a break the way it has since
+  2026-12-02. Wiring the two together is the next job on it. Until that happens the route
+  is reachable only from the measurement and the tests.
+- The invoice quantity control total adds pounds of flour to counts of eggs. The column
+  permits both units because the distributor sells both ways, and the total has summed them
+  since the first audited load because nothing read the unit the row carries. `cross_family`
+  on the total now says so. The number still reconciles against itself, so no published figure moved and
+  every arm that used it kept working, which is the 2026-12-01 finding about one computation
+  wearing two hats arriving one level down. Splitting the total per family changes the audit
+  table and four days of committed measurement rest on it, so it is reported and not fixed.
+- The cold chain source has no working level check at all. No control total, because a
+  family carrying an offset has no total. No baseline band, because a ratio over that family
+  is a property of the scale. Only a range, which is blind in the shrinking direction. The
+  per truck unit check is the only thing defending that column.
+- The temperature conversion factors were read from the definition of the Celsius scale and
+  are pinned by value in the tests, which catches an edit and proves nothing about the
+  reading, because the test number and the module number came from the same place.
 - The source store is sqlite standing in for SQL Server. The window query, the strict
   inequality and the control totals are the same shape, and nothing about the driver or the
   network is exercised.
