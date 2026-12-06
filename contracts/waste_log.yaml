@@ -1,0 +1,37 @@
+# Stores declare what they threw out. A Logic App collects the file from the same SFTP
+# drop the point of sale export uses, so onboarding this source needed no new connector
+# and no new code. It is the cheap case and it is worth having one in the repository to
+# compare the expensive case against.
+source_id: waste_log
+connector: logic_app_sftp
+schedule: "30 5 * * *"
+watermark_column: wasted_at
+target:
+  schema: raw
+  table: waste_log
+primary_key: [store_id, wasted_at, item_code]
+required: [store_id, wasted_at, item_code, wasted_quantity, quantity_unit]
+columns:
+  - name: store_id
+    type: string
+  - name: wasted_at
+    type: timestamp
+  - name: item_code
+    type: string
+  - name: wasted_quantity
+    type: number
+    unit: lb
+    unit_note: the same pound the invoices are priced in
+    # A store throwing out more than 300 lb of one item in a day has either had a
+    # freezer failure or sent a month of declarations under a daily name.
+    range: [0, 300]
+    unit_column: quantity_unit
+    unit_values: [lb, each]
+    unit_group: [item_code]
+    range_by_unit:
+      lb: [0, 300]
+      each: [0, 900]
+  - name: quantity_unit
+    type: string
+  - name: reason_code
+    type: string

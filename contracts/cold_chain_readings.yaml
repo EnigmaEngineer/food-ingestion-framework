@@ -1,0 +1,50 @@
+# Temperature readings from the refrigerated trucks, pulled from the telematics vendor's
+# OAuth API. This is the source that broke the framework's own claim. Onboarding the
+# other two was writing one file each. This one needed a change to ingest/units.py,
+# because every unit in that table converted by multiplying and Celsius does not.
+#
+# It declares no baseline_band on purpose. The band is a ratio against a trailing
+# median, and a ratio over a family carrying an offset is not a ratio of the quantity:
+# 38 degF and 3.3 degC are the same reading and divide differently. There is no control
+# total either, for the same reason. So the only level check this column has is its
+# range, and the 2026-11-26 measurement in this repository says a range cannot see a
+# unit change in the shrinking direction. That is stated in the README limitations
+# rather than left for somebody to work out.
+source_id: cold_chain_readings
+connector: logic_app_http_oauth
+schedule: "*/15 * * * *"
+watermark_column: reading_at
+target:
+  schema: raw
+  table: cold_chain_readings
+primary_key: [truck_id, reading_at, compartment]
+required: [truck_id, reading_at, compartment, temperature, temperature_unit]
+columns:
+  - name: truck_id
+    type: string
+  - name: reading_at
+    type: timestamp
+  - name: compartment
+    type: string
+  - name: temperature
+    type: number
+    unit: degF
+    unit_note: the vendor's API documents Fahrenheit and two trucks report Celsius
+    # A frozen compartment runs near zero and a chilled one near 38. Anything below
+    # minus 20 or above 60 is a sensor fault rather than a load.
+    range: [-20, 60]
+    unit_column: temperature_unit
+    # The vendor documents Fahrenheit and two of the five trucks send Celsius. Both are
+    # permitted and the grouping is per truck, so what gets caught is a truck changing
+    # scale rather than the fleet being mixed.
+    unit_values: [degF, degC]
+    unit_group: [truck_id]
+    # The Celsius bounds are the Fahrenheit ones converted, not numbers somebody liked.
+    # minus 20 degF is minus 28.9 degC and 60 degF is 15.6 degC.
+    range_by_unit:
+      degF: [-20, 60]
+      degC: [-29, 16]
+  - name: temperature_unit
+    type: string
+  - name: door_open
+    type: boolean

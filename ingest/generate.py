@@ -1,4 +1,4 @@
-"""Seeded generators for the four synthetic sources.
+"""Seeded generators for the synthetic sources.
 
 Sales, invoices, inventory counts and vendor orders are invented. The market prices
 are not, and ingest/usda.py handles those.
@@ -181,6 +181,118 @@ def recipe_lines():
             )
     return out
 
+
+
+# Refrigerated trucks and the compartments in each. A frozen compartment runs near zero
+# Fahrenheit and a chilled one near 38. The last two trucks report Celsius, which is the
+# real condition this source was onboarded to expose: the telematics vendor documents
+# Fahrenheit and part of its fleet does not send it.
+TRUCKS = (
+    ("TRK-401", "degF"),
+    ("TRK-402", "degF"),
+    ("TRK-403", "degF"),
+    ("TRK-404", "degC"),
+    ("TRK-405", "degC"),
+)
+
+COMPARTMENTS = (("frozen", 2.0), ("chilled", 38.0))
+
+
+def cold_chain_readings(days=3, per_day=8, seed=59):
+    """Temperature readings per truck, per compartment, through the day.
+
+    The two Celsius trucks are converted from their Fahrenheit set point rather than
+    given their own numbers, so both halves of the fleet are the same temperature and
+    only the scale differs. A generator that drew Celsius numbers independently would
+    make the arms measure two different fleets.
+    """
+    rng = random.Random(seed)
+    rows = []
+    for day in range(days):
+        for hour_index in range(per_day):
+            hour = 5 + (hour_index * 2) % 18
+            for truck, unit in TRUCKS:
+                for compartment, set_point_f in COMPARTMENTS:
+                    drift_f = rng.uniform(-3.0, 3.0)
+                    reading_f = set_point_f + drift_f
+                    if unit == "degC":
+                        reading = round((reading_f - 32.0) / 1.8, 2)
+                    else:
+                        reading = round(reading_f, 2)
+                    rows.append(
+                        {
+                            "truck_id": truck,
+                            "reading_at": _ts(day, hour, 0),
+                            "compartment": compartment,
+                            "temperature": reading,
+                            "temperature_unit": unit,
+                            "door_open": compartment == "chilled" and hour_index == 3,
+                        }
+                    )
+    return rows
+
+
+def waste_log(days=14, seed=67):
+    """Store waste declarations. One line per store per item per day it threw anything out.
+
+    Sparse on purpose. A store declares waste on a minority of items, so the row count is
+    well under stores times items times days and a reader who multiplies those will get a
+    number the corpus does not have.
+    """
+    rng = random.Random(seed)
+    rows = []
+    for day in range(days):
+        for store_id, _ in STORES:
+            for code, _, unit, _ in ITEMS:
+                if rng.random() > 0.3:
+                    continue
+                rows.append(
+                    {
+                        "store_id": store_id,
+                        "wasted_at": _ts(day, 22, 30),
+                        "item_code": code,
+                        "wasted_quantity": round(rng.uniform(0.5, 24.0), 2),
+                        "quantity_unit": "lb" if unit == "lb" else "each",
+                        "reason_code": rng.choice(("SPOIL", "PREP", "DROP", "RETURN")),
+                    }
+                )
+    return rows
+
+
+def vendor_credits(days=14, seed=71):
+    """Credit memo lines. The money is derived from the quantity and the price.
+
+    Derived rather than drawn, because the contract declares an identity over the three
+    and a generator drawing all three independently would break it on every row. The
+    rounding is to two places on the money and four on the price, which is what the
+    invoice generator does.
+    """
+    rng = random.Random(seed)
+    rows = []
+    line = 0
+    for day in range(0, days, 3):
+        supplier = SUPPLIERS[day % len(SUPPLIERS)]
+        credit_no = "CRD-{}-{:04d}".format(supplier.split("-")[1][:3], 500 + day)
+        for code, _, unit, base in ITEMS:
+            if rng.random() > 0.5:
+                continue
+            line += 1
+            qty = round(rng.uniform(1.0, 60.0), 2)
+            unit_price = round(base * rng.uniform(0.9, 1.15), 4)
+            rows.append(
+                {
+                    "credit_no": credit_no,
+                    "credit_line": line,
+                    "credited_at": _ts(day, 9, 15),
+                    "supplier_id": supplier,
+                    "item_code": code,
+                    "credited_quantity": qty,
+                    "quantity_unit": "lb" if unit == "lb" else "each",
+                    "unit_price": unit_price,
+                    "credit_amount": round(qty * unit_price, 2),
+                }
+            )
+    return rows
 
 def digest(rows):
     """A stable digest of a row list, for publishing a corpus without publishing it."""

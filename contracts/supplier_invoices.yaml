@@ -10,6 +10,15 @@ target:
   table: supplier_invoices
 primary_key: [invoice_no, invoice_line]
 required: [invoice_no, invoice_line, invoiced_at, supplier_id, item_code, quantity, quantity_unit]
+# The product of the quantity and the unit price has to equal the money. This catches a
+# supplier whose extract changes the unit of the quantity column and leaves the price
+# and the amount alone. It does not catch a supplier who changes all three together,
+# because the product is preserved by exactly the arithmetic that makes the switch
+# consistent. Both arms are measured in the README.
+identities:
+  - product: [quantity, unit_price]
+    equals: extended_cost
+    tolerance: 0.01
 columns:
   - name: invoice_no
     type: string
@@ -26,12 +35,39 @@ columns:
     unit: lb
     unit_note: the distributor buys dry goods by the pound
     range: [0, 2000]
+    # The row carries its own unit in quantity_unit and nothing compared the two until
+    # 2026-12-06. It catches an honest supplier, the one who changes the number and
+    # updates the field beside it, and it is blind to the extract that changes only the
+    # number. That is the case this whole framework exists for.
+    unit_column: quantity_unit
+    # Eggs are bought by the each and everything else by the pound, so this column has
+    # two legitimate units and not one. The first version of the unit check declared
+    # only lb and refused 14 of the 84 committed rows. Those rows were right.
+    unit_values: [lb, each]
+    unit_group: [item_code]
+    # A set spanning two families makes one range wrong for one of them. 150 eggs read
+    # against a range written for pounds of flour passes on anything.
+    range_by_unit:
+      lb: [0, 2000]
+      each: [0, 5000]
+    # No baseline_band here on purpose, and it is measured rather than assumed. Over 60
+    # seeds and 360 per item comparisons the clean median ratio for delivered quantity
+    # ran from 0.1957 to 5.0299, which straddles both 0.4536 and 2.2046. A band wide
+    # enough to avoid firing on an ordinary delivery cannot exclude a unit switch. The
+    # level check that does work sits on unit_price below.
   - name: quantity_unit
     type: string
   - name: unit_price
     type: number
     unit: usd
     range: [0, 500]
+    # The band is a measurement and not a judgement. Same 360 comparisons: the clean
+    # per item median ratio ran from 0.8606 to 1.1855, so 0.7 to 1.4 leaves margin on
+    # both sides and still excludes 0.4536 and 2.2046. Zero of 360 clean ratios fall
+    # outside it. The cost is stated in the README: that spread is a property of this
+    # repository's generator and not of a real supplier's pricing.
+    baseline_band: [0.7, 1.4]
+    baseline_group: [item_code]
   - name: extended_cost
     type: number
     unit: usd

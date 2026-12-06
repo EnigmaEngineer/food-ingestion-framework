@@ -1,0 +1,49 @@
+# Credit memos land in a blob container that Data Factory already reads for the bulk
+# invoice history, so this source reuses that connector. The reason it is here is the
+# identity: a credit carries a quantity, a unit price and a money amount, and the
+# product of the first two has to equal the third. That relation is what catches a
+# supplier whose extract changes the unit of the quantity and leaves the money alone.
+source_id: vendor_credits
+connector: data_factory_blob
+schedule: "0 7 * * *"
+watermark_column: credited_at
+target:
+  schema: raw
+  table: vendor_credits
+primary_key: [credit_no, credit_line]
+required: [credit_no, credit_line, credited_at, supplier_id, item_code, credited_quantity]
+identities:
+  - product: [credited_quantity, unit_price]
+    equals: credit_amount
+    tolerance: 0.01
+columns:
+  - name: credit_no
+    type: string
+  - name: credit_line
+    type: identifier
+  - name: credited_at
+    type: timestamp
+  - name: supplier_id
+    type: string
+  - name: item_code
+    type: string
+  - name: credited_quantity
+    type: number
+    unit: lb
+    range: [0, 2000]
+    unit_column: quantity_unit
+    unit_values: [lb, each]
+    unit_group: [item_code]
+    range_by_unit:
+      lb: [0, 2000]
+      each: [0, 5000]
+  - name: quantity_unit
+    type: string
+  - name: unit_price
+    type: number
+    unit: usd
+    range: [0, 500]
+  - name: credit_amount
+    type: number
+    unit: usd
+    range: [0, 100000]
