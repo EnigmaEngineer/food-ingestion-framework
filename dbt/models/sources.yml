@@ -1,0 +1,55 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      The landing schema this framework writes. Every table here is created by a
+      connector listed in a contract under contracts/ and the column names match the
+      contract rather than the supplier's file.
+    database: FOODINGEST_INGEST
+    schema: raw
+    tables:
+      - name: pos_sales
+        config:
+          loaded_at_field: sold_at
+        columns:
+          - name: store_id
+          - name: sold_at
+          - name: menu_item_id
+          - name: quantity_sold
+          - name: net_sales
+      - name: supplier_invoices
+        config:
+          loaded_at_field: invoiced_at
+        columns:
+          - name: invoice_no
+          - name: invoice_line
+          - name: supplier_id
+          - name: item_code
+          - name: quantity
+          - name: quantity_unit
+          - name: unit_price
+          - name: extended_cost
+      - name: inventory_counts
+        config:
+          loaded_at_field: counted_at
+        columns:
+          - name: store_id
+          - name: counted_at
+          - name: item_code
+          - name: counted_quantity
+          - name: quantity_unit
+      - name: market_average_prices
+        description: >
+          BLS average price series, landed per series per month. published_unit and
+          per_invoice_unit come from the series catalogue in ingest/market.py and not
+          from the payload, because BLS states the unit in the series title and not
+          in a field.
+        columns:
+          - name: item_code
+          - name: series_id
+          - name: price_year
+          - name: price_month
+          - name: published_price
+          - name: published_unit
+          - name: per_invoice_unit

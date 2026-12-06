@@ -1,0 +1,9 @@
+# The control for dbt parse. A parse that exits zero on the real project reads the
+# same whether it resolved every relation or whether it never checked, so this project
+# carries one defect that parse has to refuse by name.
+name: undeclared_source
+version: "0.1.0"
+config-version: 2
+profile: food_cost
+model-paths: ["models"]
+target-path: "target"

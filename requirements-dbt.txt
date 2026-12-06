@@ -1,0 +1,13 @@
+# The dbt pins that were actually used, recorded rather than guessed.
+#
+# Not installed by the suite and not in requirements-dev.txt on purpose. Nothing under
+# tests/ imports dbt. The rules in ingest/dbt_rules.py read the project as text so a
+# clone can grade it with nothing installed, and these versions are what ran the parse
+# whose exit codes the README publishes.
+#
+# dbt-duckdb has no 1.12 release, so the newest adapter is a minor behind core. That
+# combination reports up to date rather than warning, which 1.9.2 against core 1.12.8
+# did not.
+dbt-core==1.12.8
+dbt-duckdb==1.11.1
+dbt-snowflake==1.12.6

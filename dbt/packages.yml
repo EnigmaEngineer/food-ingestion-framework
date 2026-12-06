@@ -1,0 +1,14 @@
+# Deliberately empty, and the reason is worth a file rather than a deleted one.
+#
+# The two tests this project needs that dbt does not ship are a strictly positive
+# range and a uniqueness check over several columns together. Both are in dbt_utils.
+# dbt deps cannot reach the package registry from the machine this repository is built
+# on. It fails with "External connection exception occurred: not a gzip file", which is
+# a proxy answering instead of the hub, and retrying does not change it.
+#
+# So both tests are written as generic tests under macros/ and this project has no
+# package dependencies at all. An uninstallable dependency is worse than eight lines of
+# SQL, because dbt refuses to parse a project whose packages.yml names a package that
+# is not on disk, which means every other check in this repository would have been
+# blocked behind a download.
+packages: []

@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: stg_pos_sales
+    columns:
+      - name: quantity_sold
+        tests: [not_null]
+      - name: sold_on
+        tests: [not_null]
+
+  - name: stg_supplier_invoices
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [invoice_no, invoice_line]
+    columns:
+      - name: item_code
+        tests: [not_null]
+      - name: quantity_unit
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["lb", "oz", "kg", "g", "each"]
+
+  - name: stg_inventory_counts
+    columns:
+      - name: item_code
+        tests: [not_null]
+      - name: counted_at
+        tests: [not_null]
+
+  - name: stg_market_prices
+    description: >
+      The published price divided into the unit the invoice uses. The division is the
+      point of this model.
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [item_code, price_year, price_month]
+    columns:
+      - name: per_invoice_unit
+        description: >
+          Never null and never zero. A null drops the row from every downstream join
+          and a zero divides, so both are refused here and not downstream.
+        tests:
+          - not_null
+          - positive_value
+      - name: price_per_invoice_unit
+        tests: [not_null]

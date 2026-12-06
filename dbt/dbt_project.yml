@@ -1,0 +1,36 @@
+name: food_cost
+version: "0.1.0"
+config-version: 2
+
+profile: food_cost
+
+# The threshold the basis check uses. It lives here rather than inside a model so one
+# number is not written in two SQL files, and ingest/dbt_rules.py gates it against
+# cost.BASIS_SUSPECT_SHARE so the Python half and the warehouse half cannot drift.
+vars:
+  basis_suspect_share: 0.25
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  food_cost:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  food_cost:
+    +schema: reference
+    item_standard_costs:
+      +column_types:
+        standard_unit_cost: decimal(12,4)
+    recipe_lines:
+      +column_types:
+        quantity_per_serving: decimal(12,4)

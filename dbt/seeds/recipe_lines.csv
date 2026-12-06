@@ -1,0 +1,7 @@
+menu_item_id,menu_item_name,item_code,quantity_per_serving,quantity_unit
+MENU-BURGER,house burger,BF-GRND-81,0.5000,lb
+MENU-BURGER,house burger,FL-APUR-50,0.1200,lb
+MENU-CHICKEN,grilled chicken plate,CH-BRST-BL,0.4400,lb
+MENU-CHICKEN,grilled chicken plate,PO-RUSS-50,0.6000,lb
+MENU-FRITTATA,vegetable frittata,EG-LRGE-15,3.0000,each
+MENU-FRITTATA,vegetable frittata,TO-ROMA-25,0.2500,lb

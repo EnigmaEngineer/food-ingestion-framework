@@ -1,0 +1,26 @@
+# Two targets and no credential in either. duckdb is what the local checks parse
+# against. snowflake is the shape the deployed project would use and it is here so
+# dbt parse resolves every relation name against the real adapter, which is the whole
+# warehouse claim available without an account.
+#
+# Every snowflake field is an environment variable with no default. A default would
+# make dbt parse succeed against a connection nobody configured, and the point of
+# parsing against this target is that it fails loudly when the profile is incomplete.
+food_cost:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('FOODINGEST_DUCKDB_PATH', 'target/food_cost.duckdb') }}"
+      schema: analytics
+      threads: 4
+    snowflake:
+      type: snowflake
+      account: "{{ env_var('FOODINGEST_SF_ACCOUNT', 'not-configured') }}"
+      user: "{{ env_var('FOODINGEST_SF_USER', 'not-configured') }}"
+      authenticator: externalbrowser
+      role: FOOD_LOADER
+      warehouse: FOOD_WH
+      database: FOODINGEST_INGEST
+      schema: analytics
+      threads: 4

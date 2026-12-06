@@ -11,10 +11,12 @@ on:
   push:
     paths:
       - "infra/**"
+      - "dbt/**"
       - ".github/workflows/infra.yml"
   pull_request:
     paths:
       - "infra/**"
+      - "dbt/**"
   workflow_dispatch:
 
 permissions:
@@ -52,6 +54,48 @@ jobs:
             echo "validate accepted the planted defect, so the gate above proves nothing"
             exit 1
           fi
+
+  # Resolves the dbt graph and every relation name against the real Snowflake adapter
+  # with no credential. It executes no SQL, so what it proves is that the project is
+  # consistent with itself. Whether the schemas it resolves into exist is a different
+  # question and ingest/dbt_rules.py is what answers that one.
+  dbt:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dbt
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: install
+        working-directory: .
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dbt.txt
+
+      - name: parse against duckdb
+        run: dbt parse --profiles-dir . --target duckdb --no-partial-parse
+
+      - name: parse against snowflake
+        run: dbt parse --profiles-dir . --target snowflake --no-partial-parse
+
+      # The control, for the reason the Terraform job has one. A parse that passes reads
+      # identically whether the project resolved or whether it never ran.
+      - name: refuse the undeclared source
+        working-directory: dbt/fixtures/undeclared_source
+        run: |
+          if dbt parse --profiles-dir ../.. --target duckdb --no-partial-parse; then
+            echo "parse accepted a source nothing declares, so the parses above prove nothing"
+            exit 1
+          fi
+
+      - name: the seeds match the generator
+        working-directory: .
+        run: python scripts/build_seeds.py --check
 
   checks:
     runs-on: ubuntu-latest
