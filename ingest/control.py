@@ -52,6 +52,27 @@ CREATE TABLE IF NOT EXISTS load_audit (
     verdict           TEXT NOT NULL,
     high_watermark    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS quarantine (
+    quarantine_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id     TEXT NOT NULL REFERENCES sources(source_id),
+    load_id       INTEGER NOT NULL REFERENCES load_audit(load_id),
+    row_index     INTEGER NOT NULL,
+    payload       TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    released      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS baselines (
+    source_id   TEXT NOT NULL REFERENCES sources(source_id),
+    column_name TEXT NOT NULL,
+    group_key   TEXT NOT NULL,
+    median      REAL NOT NULL,
+    rows_seen   INTEGER NOT NULL,
+    loads_seen  INTEGER NOT NULL,
+    unit_seen   TEXT,
+    PRIMARY KEY (source_id, column_name, group_key)
+);
 """
 
 # control_basis matters more than it looks. A watermark load puts a number in
@@ -242,3 +263,115 @@ def reconciliation_variance(conn, source_id):
                 }
             )
     return out
+
+# The quarantine holds the row as JSON text rather than as columns. A quarantined row is
+# one the contract refused, so it does not fit the shape the contract describes, and a
+# typed table would refuse it a second time for the same reason. The payload is kept
+# whole so a reviewer reads what arrived rather than what survived a cast.
+
+
+def quarantine_rows(conn, source_id, load_id, entries):
+    """Write the rows a route set aside, with the reason each one carries."""
+    conn.executemany(
+        "INSERT INTO quarantine (source_id, load_id, row_index, payload, reason)"
+        " VALUES (?,?,?,?,?)",
+        [
+            (source_id, load_id, e["row_index"], e["payload"], e["reason"])
+            for e in entries
+        ],
+    )
+    conn.commit()
+    return len(entries)
+
+
+def quarantined(conn, source_id, include_released=False):
+    sql = "SELECT * FROM quarantine WHERE source_id = ?"
+    if not include_released:
+        sql += " AND released = 0"
+    return [dict(r) for r in conn.execute(sql + " ORDER BY quarantine_id", (source_id,))]
+
+
+def release_quarantined(conn, quarantine_ids):
+    """Mark rows as released, which is a reviewer saying the reason no longer holds.
+
+    It does not re-grade and it does not land anything. Releasing is a decision and
+    landing is a load, and a function that did both would mean a reviewer clearing a
+    batch had also replayed it without being asked.
+    """
+    conn.executemany(
+        "UPDATE quarantine SET released = 1 WHERE quarantine_id = ?",
+        [(i,) for i in quarantine_ids],
+    )
+    conn.commit()
+    return len(quarantine_ids)
+
+
+def write_baseline(conn, source_id, column_name, medians, units_seen=None):
+    """Replace the trailing median per group for one column.
+
+    Only a load that passed should reach this. A held load's medians are the drifted
+    ones, and writing them would move the baseline onto the drift, after which the next
+    load agrees with it and the check reports clean. That is the specific way a
+    distributional check destroys itself and the guard lives in the caller, in
+    stage_load.land_batch, because this function cannot see the verdict.
+    """
+    units_seen = units_seen or {}
+    rows = []
+    for key, stats in medians.items():
+        seen = units_seen.get(key)
+        # One unit per group or nothing. A group that sent two units inside one load is
+        # already a finding, and recording either of them as the baseline would make the
+        # next load agree with half a disagreement.
+        unit = next(iter(seen)) if seen and len(seen) == 1 else None
+        rows.append(
+            (
+                source_id,
+                column_name,
+                _group_key(key),
+                float(stats["median"]),
+                int(stats["rows"]),
+                1,
+                unit,
+            )
+        )
+    conn.executemany(
+        "INSERT INTO baselines (source_id, column_name, group_key, median, rows_seen,"
+        " loads_seen, unit_seen) VALUES (?,?,?,?,?,?,?)"
+        " ON CONFLICT(source_id, column_name, group_key) DO UPDATE SET"
+        " median=excluded.median, rows_seen=excluded.rows_seen,"
+        " loads_seen=baselines.loads_seen + 1, unit_seen=excluded.unit_seen",
+        rows,
+    )
+    conn.commit()
+    return len(rows)
+
+
+def read_baseline(conn, source_id, column_name):
+    """The trailing medians for one column, keyed the way drift.group_medians keys them."""
+    out = {}
+    for r in conn.execute(
+        "SELECT group_key, median, rows_seen, loads_seen, unit_seen FROM baselines"
+        " WHERE source_id = ? AND column_name = ?",
+        (source_id, column_name),
+    ):
+        out[_ungroup_key(r["group_key"])] = {
+            "median": r["median"],
+            "rows": r["rows_seen"],
+            "loads": r["loads_seen"],
+            "unit": r["unit_seen"],
+        }
+    return out
+
+
+def _group_key(key):
+    """A tuple group key as one text column.
+
+    The separator is a unit separator rather than a comma or a pipe, because an item
+    code or a store name can hold either of those and a key that collides merges two
+    groups into one median. Nothing in this corpus holds a control character.
+    """
+    return "\x1f".join("" if k is None else str(k) for k in key)
+
+
+def _ungroup_key(text):
+    return tuple(text.split("\x1f"))
