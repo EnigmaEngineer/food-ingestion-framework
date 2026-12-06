@@ -49,4 +49,4 @@ def test_crossing_families_raises_because_no_contract_can_ask_for_it():
 
 def test_every_family_has_a_canonical_unit_that_is_itself_a_known_unit():
     for family, canon in units.CANONICAL.items():
-        assert units.TO_CANONICAL[canon] == (family, 1.0)
+        assert units.TO_CANONICAL[canon] == (family, 1.0, 0.0)

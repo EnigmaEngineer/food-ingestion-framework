@@ -54,7 +54,17 @@ class Verdict:
         }
 
 
-def _range_in_canonical(col):
+def _range_in_canonical(col, reading_unit=None):
+    """The bound pair in the family's canonical unit.
+
+    Prefers the range declared for the unit the row actually carries. A quantity column
+    permitting both pounds and eaches has two different plausible ranges, and grading an
+    egg count against a range written for flour is a check that passes on anything.
+    """
+    by_unit = col.get("range_by_unit") or {}
+    if reading_unit and reading_unit in by_unit:
+        low, high = by_unit[reading_unit]
+        return units.to_canonical(low, reading_unit), units.to_canonical(high, reading_unit)
     low, high = col["range"]
     return units.to_canonical(low, col["unit"]), units.to_canonical(high, col["unit"])
 
@@ -93,8 +103,12 @@ def grade_batch(doc, rows, declared_unit_override=None):
                 )
                 continue
             if col["type"] in ("number", "integer") and "range" in col and "unit" in col:
-                low, high = _range_in_canonical(col)
-                reading_unit = override.get(name, col["unit"])
+                # The unit the row declares in its own field decides which range applies
+                # and which factor converts the value. The override still wins, because
+                # a drift arm is the case where the row's own field is the thing lying.
+                row_unit = row.get(col.get("unit_column")) if col.get("unit_column") else None
+                reading_unit = override.get(name) or row_unit or col["unit"]
+                low, high = _range_in_canonical(col, reading_unit)
                 seen = units.to_canonical(value, reading_unit)
                 if seen < low or seen > high:
                     verdict.flag(
@@ -118,17 +132,37 @@ def grade_batch(doc, rows, declared_unit_override=None):
 def control_total(doc, rows, column):
     """Row count and a sum, which is what the load audit reconciles on.
 
+    Carries the families its permitted units span and whether that is more than one.
+    A column permitting pounds and eaches has no single total, and saying so beside the
+    number is the honest version of a figure nothing can fix today.
+
     The sum is taken in canonical units so a source that changes unit changes the
     total. A count alone would not move at all.
+
+    Totals through units.sum_to_canonical, which refuses a family carrying an offset.
+    A temperature column reaches here the moment a cold chain source is onboarded, and
+    the sum of n converted readings carries n offsets. That number looks like a total
+    and reconciles against nothing.
     """
     col = {c["name"]: c for c in doc["columns"]}[column]
-    total = 0.0
-    for row in rows:
-        value = row.get(column)
-        if value is None:
-            continue
-        total += units.to_canonical(value, col["unit"])
-    return {"rows": len(rows), "column": column, "total": round(total, 6)}
+    permitted = col.get("unit_values") or [col["unit"]]
+    families = sorted({units.family_of(u) for u in permitted})
+    present = [row[column] for row in rows if row.get(column) is not None]
+    total = units.sum_to_canonical(present, col["unit"])
+    return {
+        "rows": len(rows),
+        "column": column,
+        "total": round(total, 6),
+        "families": families,
+        # True means this total added two things that do not add. On the invoice
+        # quantity column it adds pounds of flour to counts of eggs, and it has done so
+        # since the first audited load, because nothing read the unit the row carries.
+        # The number still reconciles against itself, so every arm that used it kept
+        # working and no published figure moved. It is reported rather than raised.
+        # Splitting the total per family changes the audit table and several committed
+        # measurements rest on it, so the change belongs in a review.
+        "cross_family": len(families) > 1,
+    }
 
 
 def relabel_unit(rows, column, factor):
