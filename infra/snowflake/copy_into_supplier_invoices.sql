@@ -75,7 +75,7 @@ SELECT
         WHEN SUM(c."rows_loaded") <> SUM(c."rows_parsed") THEN 'break'
         ELSE 'pass'
     END,
-    (SELECT TO_VARCHAR(MAX(i.INVOICE_TS)) FROM FOODINGEST_INGEST.RAW.SUPPLIER_INVOICES i)
+    (SELECT TO_VARCHAR(MAX(i.INVOICED_AT)) FROM FOODINGEST_INGEST.RAW.SUPPLIER_INVOICES i)
 FROM TABLE(RESULT_SCAN(LAST_QUERY_ID())) c;
 
 -- TODO: STAGE_TRAILERS above is not declared in Terraform and it cannot be until the

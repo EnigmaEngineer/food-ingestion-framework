@@ -27,6 +27,34 @@ resource "snowflake_schema" "raw" {
   data_retention_time_in_days = 7
 }
 
+# staging, marts and reference are where the dbt project under dbt/ resolves its
+# models. dbt parse exited zero against the Snowflake adapter with none of these
+# declared, because parse grades a project against itself and the warehouse is in
+# another tool. ingest/dbt_rules.py is what reads both sides.
+resource "snowflake_schema" "staging" {
+  database = snowflake_database.ingest.name
+  name     = "STAGING"
+  comment  = "dbt staging views. Casts and the market price basis conversion."
+
+  with_managed_access = "true"
+}
+
+resource "snowflake_schema" "marts" {
+  database = snowflake_database.ingest.name
+  name     = "MARTS"
+  comment  = "dbt marts. Food cost variance, waste and the basis suspects."
+
+  with_managed_access = "true"
+}
+
+resource "snowflake_schema" "reference" {
+  database = snowflake_database.ingest.name
+  name     = "REFERENCE"
+  comment  = "dbt seeds. The recipe and the standard costs, generated from ingest/generate.py."
+
+  with_managed_access = "true"
+}
+
 resource "snowflake_schema" "control" {
   database = snowflake_database.ingest.name
   name     = "CONTROL"
@@ -115,12 +143,12 @@ resource "snowflake_table" "supplier_invoices" {
   comment  = "Landed invoice lines. Shape follows contracts/supplier_invoices.yaml"
 
   column {
-    name = "INVOICE_ID"
+    name = "INVOICE_NO"
     type = "VARCHAR(32)"
   }
 
   column {
-    name = "LINE_NO"
+    name = "INVOICE_LINE"
     type = "NUMBER(9,0)"
   }
 
@@ -130,13 +158,22 @@ resource "snowflake_table" "supplier_invoices" {
   }
 
   column {
-    name = "PRODUCT_ID"
+    name = "ITEM_CODE"
     type = "VARCHAR(32)"
   }
 
   column {
     name = "QUANTITY"
     type = "NUMBER(12,4)"
+  }
+
+  # Required by the contract and missing until 2026-12-05. A supplier switching pounds
+  # for kilograms is the one drift case that passes every type check, and the defence is
+  # comparing the declared unit against the arriving one. With no column to land it in,
+  # the warehouse half of that defence did not exist.
+  column {
+    name = "QUANTITY_UNIT"
+    type = "VARCHAR(8)"
   }
 
   # The generator draws a unit price to four decimal places. A two place column here
@@ -154,7 +191,7 @@ resource "snowflake_table" "supplier_invoices" {
   }
 
   column {
-    name = "INVOICE_TS"
+    name = "INVOICED_AT"
     type = "TIMESTAMP_NTZ(9)"
   }
 
@@ -168,12 +205,128 @@ resource "snowflake_table_constraint" "supplier_invoices_pk" {
   name     = "SUPPLIER_INVOICES_PK"
   table_id = snowflake_table.supplier_invoices.fully_qualified_name
   type     = "PRIMARY KEY"
-  columns  = ["INVOICE_ID", "LINE_NO"]
+  columns  = ["INVOICE_NO", "INVOICE_LINE"]
 
   # Snowflake does not enforce a primary key. It is metadata and the optimiser may rely
   # on it, which is why rely stays off: a key the loader can violate and the optimiser
   # trusts is worse than no key at all.
   rely = false
+}
+
+# The three landing tables the dbt project reads besides supplier_invoices. Only one
+# table was declared while the COPY was written for one source, and the dbt models
+# source four. Each shape follows its contract under contracts/ and ingest/dbt_rules.py
+# is what compares the two rather than this comment.
+resource "snowflake_table" "pos_sales" {
+  database = snowflake_database.ingest.name
+  schema   = snowflake_schema.raw.name
+  name     = "POS_SALES"
+  comment  = "Landed menu item sales. Shape follows contracts/pos_sales.yaml"
+
+  column {
+    name = "STORE_ID"
+    type = "VARCHAR(32)"
+  }
+
+  column {
+    name = "SOLD_AT"
+    type = "TIMESTAMP_NTZ(9)"
+  }
+
+  column {
+    name = "MENU_ITEM_ID"
+    type = "VARCHAR(32)"
+  }
+
+  column {
+    name = "QUANTITY_SOLD"
+    type = "NUMBER(9,0)"
+  }
+
+  column {
+    name = "NET_SALES"
+    type = "NUMBER(14,2)"
+  }
+}
+
+resource "snowflake_table" "inventory_counts" {
+  database = snowflake_database.ingest.name
+  schema   = snowflake_schema.raw.name
+  name     = "INVENTORY_COUNTS"
+  comment  = "Landed weekly physical counts. Shape follows contracts/inventory_counts.yaml"
+
+  column {
+    name = "STORE_ID"
+    type = "VARCHAR(32)"
+  }
+
+  column {
+    name = "COUNTED_AT"
+    type = "TIMESTAMP_NTZ(9)"
+  }
+
+  column {
+    name = "ITEM_CODE"
+    type = "VARCHAR(32)"
+  }
+
+  column {
+    name = "COUNTED_QUANTITY"
+    type = "NUMBER(12,4)"
+  }
+
+  column {
+    name = "QUANTITY_UNIT"
+    type = "VARCHAR(8)"
+  }
+}
+
+resource "snowflake_table" "market_average_prices" {
+  database = snowflake_database.ingest.name
+  schema   = snowflake_schema.raw.name
+  name     = "MARKET_AVERAGE_PRICES"
+  comment  = "Landed BLS average prices. Shape follows contracts/market_average_prices.yaml"
+
+  column {
+    name = "ITEM_CODE"
+    type = "VARCHAR(32)"
+  }
+
+  column {
+    name = "SERIES_ID"
+    type = "VARCHAR(32)"
+  }
+
+  column {
+    name = "PRICE_YEAR"
+    type = "NUMBER(4,0)"
+  }
+
+  column {
+    name = "PRICE_MONTH"
+    type = "NUMBER(2,0)"
+  }
+
+  # Three decimal places because that is what BLS publishes. A two place column rounds
+  # every row on the way in and the rounding lands in the price variance, which is the
+  # same defect as the unit price column below arriving on the other side of the join.
+  column {
+    name = "PUBLISHED_PRICE"
+    type = "NUMBER(12,3)"
+  }
+
+  column {
+    name = "PUBLISHED_UNIT"
+    type = "VARCHAR(8)"
+  }
+
+  # The divisor. A null here drops the row from every downstream join and a zero
+  # divides, and neither is expressible as a column constraint in this provider, so
+  # the refusal lives in the dbt test on stg_market_prices.
+  column {
+    name = "PER_INVOICE_UNIT"
+    type = "NUMBER(12,4)"
+  }
 }
 
 resource "snowflake_table" "load_audit" {
