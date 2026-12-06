@@ -25,6 +25,10 @@ KNOWN_CONNECTORS = {
     "http_public",
 }
 
+# identities is deliberately not here. A source with no arithmetic relation between
+# its columns is a normal source, and requiring the key would have every contract
+# declare an empty list to satisfy a rule. The identities a contract does declare
+# are graded.
 TOP_LEVEL = (
     "source_id",
     "connector",
@@ -204,6 +208,205 @@ def every_numeric_column_declares_a_plausible_range(doc):
     return out
 
 
+def a_declared_unit_column_is_a_declared_string_column(doc):
+    """Grade the pointer from a quantity column to the column carrying its unit.
+
+    Reads the column list and the column types, so it carries two defects. A pointer at
+    a column nobody declared and a pointer at a column that is not text are different
+    mistakes. The second one matters because the drift check compares that field against
+    the contract's unit string, and a numeric field would never equal it, so every load
+    would report a unit change and somebody would turn the check off inside a week.
+    """
+    declared = {
+        c["name"]: c
+        for c in (doc.get("columns") or [])
+        if isinstance(c, dict) and "name" in c
+    }
+    out = []
+    for col in declared.values():
+        field = col.get("unit_column")
+        if not field:
+            continue
+        if col.get("type") not in NUMERIC_TYPES:
+            out.append(
+                "column {} declares a unit_column and is type {}".format(
+                    col["name"], col.get("type")
+                )
+            )
+        target = declared.get(field)
+        if target is None:
+            out.append(
+                "column {} names unit_column {} which is not a declared column".format(
+                    col["name"], field
+                )
+            )
+        elif target.get("type") != "string":
+            out.append(
+                "unit_column {} has type {} and has to be string".format(
+                    field, target.get("type")
+                )
+            )
+        out.extend(_grade_permitted_units(col))
+        out.extend(_grade_unit_group(col, declared))
+    return out
+
+
+def _grade_permitted_units(col):
+    """The permitted unit set, and the per unit ranges it then needs.
+
+    A set spanning two families is legitimate on a distributor's invoice, because eggs
+    are bought by the each and flour by the pound. It makes the single declared range
+    wrong for every unit but one, so a set of more than one unit has to declare a range
+    per unit. That requirement is here rather than in the range rule because it is a
+    consequence of the set.
+    """
+    values = col.get("unit_values")
+    out = []
+    if values is None:
+        return out
+    if not isinstance(values, (list, tuple)) or not values:
+        return ["column {} declares an empty unit_values".format(col["name"])]
+    for value in values:
+        try:
+            units.family_of(value)
+        except units.UnknownUnit:
+            out.append(
+                "column {} permits unit {} which is not a known unit".format(
+                    col["name"], value
+                )
+            )
+    if col.get("unit") not in values:
+        out.append(
+            "column {} declares unit {} which is not in its own unit_values".format(
+                col["name"], col.get("unit")
+            )
+        )
+    if len(values) > 1:
+        by_unit = col.get("range_by_unit") or {}
+        missing = [v for v in values if v not in by_unit]
+        if missing:
+            out.append(
+                "column {} permits {} units and declares no range for {}".format(
+                    col["name"], len(values), ", ".join(sorted(str(m) for m in missing))
+                )
+            )
+    return out
+
+
+def _grade_unit_group(col, declared):
+    group = col.get("unit_group")
+    if group is None:
+        return []
+    if not isinstance(group, (list, tuple)) or not group:
+        return ["column {} declares an empty unit_group".format(col["name"])]
+    return [
+        "column {} groups its unit by {} which is not a declared column".format(
+            col["name"], name
+        )
+        for name in group
+        if name not in declared
+    ]
+
+
+def every_identity_names_declared_numeric_columns(doc):
+    """Grade the arithmetic relations a contract declares between its own columns.
+
+    Reads the identity list and the column list. An identity naming a column nobody
+    declared is a typo. An identity over a column that measures nothing is a reviewer
+    multiplying an invoice number by a timestamp.
+    """
+    numeric = {c["name"] for c in numeric_columns(doc)}
+    declared = set(column_names(doc))
+    out = []
+    for i, identity in enumerate(doc.get("identities") or []):
+        if not isinstance(identity, dict):
+            out.append("identity {} does not parse to a mapping".format(i))
+            continue
+        factors = identity.get("product")
+        target = identity.get("equals")
+        if not isinstance(factors, (list, tuple)) or len(factors) < 2:
+            out.append("identity {} declares no product of two or more columns".format(i))
+            factors = []
+        if not target:
+            out.append("identity {} declares no equals column".format(i))
+        for name in list(factors) + ([target] if target else []):
+            if name not in declared:
+                out.append(
+                    "identity {} names {} which is not a declared column".format(i, name)
+                )
+            elif name not in numeric:
+                out.append(
+                    "identity {} names {} which is not a measured quantity".format(i, name)
+                )
+    return out
+
+
+def a_baseline_band_straddles_one_and_names_declared_columns(doc):
+    """Grade a trailing baseline declaration on a column.
+
+    Reads the band bounds and the column list, and it also refuses a band on a unit
+    whose family carries an offset. Three things worth saying.
+
+    The bounds have to hold 1.0, because the ratio of a clean batch's median to its own
+    trailing median is about 1. A band of 1.2 to 2.0 reads like a sensible widening and
+    flags every load that did not drift.
+
+    A family with an offset cannot be graded by a ratio at all. 38 degF and 3.3 degC are
+    the same reading and divide against a baseline differently, so the ratio is a
+    property of the scale rather than of the quantity. That is why the cold chain
+    contract declares no band, and the rule is here so the next person to add one gets
+    told rather than getting a number.
+    """
+    declared = set(column_names(doc))
+    out = []
+    for col in doc.get("columns") or []:
+        if not isinstance(col, dict) or "name" not in col:
+            continue
+        band = col.get("baseline_band")
+        group = col.get("baseline_group")
+        if band is None and group is None:
+            continue
+        if band is None or group is None:
+            out.append(
+                "column {} declares one of baseline_band and baseline_group and not"
+                " the other".format(col["name"])
+            )
+            continue
+        unit = col.get("unit")
+        if unit:
+            try:
+                additive = units.is_additive(unit)
+            except units.UnknownUnit:
+                additive = True
+            if not additive:
+                out.append(
+                    "column {} declares a baseline_band on unit {} whose family carries"
+                    " an offset, so a ratio against a baseline is not a ratio of the"
+                    " quantity".format(col["name"], unit)
+                )
+        if not isinstance(band, (list, tuple)) or len(band) != 2:
+            out.append(
+                "column {} declares a baseline_band that is not a pair".format(col["name"])
+            )
+        else:
+            low, high = band
+            if not low < 1.0 < high:
+                out.append(
+                    "column {} declares a baseline_band of {} to {} which does not"
+                    " hold 1".format(col["name"], low, high)
+                )
+        if not isinstance(group, (list, tuple)) or not group:
+            out.append("column {} declares an empty baseline_group".format(col["name"]))
+            continue
+        for name in group:
+            if name not in declared:
+                out.append(
+                    "column {} groups its baseline by {} which is not a declared"
+                    " column".format(col["name"], name)
+                )
+    return out
+
+
 def the_target_names_a_schema_and_a_table(doc):
     target = doc.get("target")
     if not isinstance(target, dict):
@@ -224,6 +427,9 @@ RULES = (
     (every_required_column_is_declared, 2),
     (every_numeric_column_declares_a_unit, 2),
     (every_numeric_column_declares_a_plausible_range, 2),
+    (a_declared_unit_column_is_a_declared_string_column, 2),
+    (every_identity_names_declared_numeric_columns, 2),
+    (a_baseline_band_straddles_one_and_names_declared_columns, 2),
     (the_target_names_a_schema_and_a_table, 1),
 )
 
@@ -237,6 +443,7 @@ ABSENCE_RULES = (
     "every_primary_key_column_is_declared",
     "every_numeric_column_declares_a_unit",
     "every_numeric_column_declares_a_plausible_range",
+    "a_baseline_band_straddles_one_and_names_declared_columns",
     "the_target_names_a_schema_and_a_table",
 )
 

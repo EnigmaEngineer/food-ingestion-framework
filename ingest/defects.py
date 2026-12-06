@@ -107,6 +107,85 @@ def target_loses_its_table(doc):
     return doc
 
 
+def _find_unit_column(doc):
+    for col in doc.get("columns") or []:
+        if isinstance(col, dict) and col.get("unit_column"):
+            return col
+    raise ValueError("this contract declares no unit_column to plant against")
+
+
+def _find_banded(doc):
+    for col in doc.get("columns") or []:
+        if isinstance(col, dict) and col.get("baseline_band"):
+            return col
+    raise ValueError("this contract declares no baseline_band to plant against")
+
+
+def _find_identity(doc):
+    if not doc.get("identities"):
+        raise ValueError("this contract declares no identity to plant against")
+    return doc["identities"][0]
+
+
+def unit_column_names_a_column_that_is_not_declared(doc):
+    _find_unit_column(doc)["unit_column"] = "quantity_uom"
+    return doc
+
+
+def unit_column_points_at_a_numeric_column(doc):
+    """Repoints the unit field at a numeric column rather than retyping the string one.
+
+    Retyping the string column would also break the type rule and the required rule, and
+    a defect tripping three rules grades none of them cleanly. Repointing moves one
+    thing.
+    """
+    col = _find_unit_column(doc)
+    numeric = [c["name"] for c in contract.numeric_columns(doc) if c["name"] != col["name"]]
+    if not numeric:
+        raise ValueError("this contract has no second numeric column to repoint at")
+    col["unit_column"] = numeric[0]
+    return doc
+
+
+def identity_names_a_column_that_is_not_declared(doc):
+    identity = _find_identity(doc)
+    identity["product"] = list(identity["product"]) + ["freight_charge"]
+    return doc
+
+
+def identity_names_a_column_that_measures_nothing(doc):
+    """Points an identity at a declared column whose type measures nothing.
+
+    An identifier is a number in the file and not a quantity, which is the 2026-11-26
+    distinction. Multiplying by an invoice line number is arithmetic that parses.
+    """
+    identity = _find_identity(doc)
+    ident = [
+        c["name"]
+        for c in doc["columns"]
+        if isinstance(c, dict) and c.get("type") in ("identifier", "epoch_ms")
+    ]
+    if not ident:
+        raise ValueError("this contract declares no identifier column to point at")
+    identity["product"] = list(identity["product"]) + [ident[0]]
+    return doc
+
+
+def baseline_band_does_not_hold_one(doc):
+    """Widens the band upward only, which is the mistake that reads as caution.
+
+    1.2 to 2.0 looks like somebody allowing for growth. Every clean load sits near 1.0
+    and would be refused by it.
+    """
+    _find_banded(doc)["baseline_band"] = [1.2, 2.0]
+    return doc
+
+
+def baseline_group_names_a_column_that_is_not_declared(doc):
+    _find_banded(doc)["baseline_group"] = ["item_sku"]
+    return doc
+
+
 # Four fields per row. The rule name and the defect function come first. Then the
 # collection this defect edits. Then the substring the rule's detail has to contain.
 DEFECTS = (
@@ -124,6 +203,12 @@ DEFECTS = (
     ("every_numeric_column_declares_a_unit", numeric_column_declares_a_unit_nobody_reads, "unit_vocabulary", "is not a known unit"),
     ("every_numeric_column_declares_a_plausible_range", numeric_column_loses_its_range, "column_range", "declares no range"),
     ("every_numeric_column_declares_a_plausible_range", numeric_column_range_is_inverted, "range_bounds", "declares a range of"),
+    ("a_declared_unit_column_is_a_declared_string_column", unit_column_names_a_column_that_is_not_declared, "column_list", "is not a declared column"),
+    ("a_declared_unit_column_is_a_declared_string_column", unit_column_points_at_a_numeric_column, "column_type", "has to be string"),
+    ("every_identity_names_declared_numeric_columns", identity_names_a_column_that_is_not_declared, "identity_list", "names freight_charge which is not a declared column"),
+    ("every_identity_names_declared_numeric_columns", identity_names_a_column_that_measures_nothing, "column_list", "which is not a measured quantity"),
+    ("a_baseline_band_straddles_one_and_names_declared_columns", baseline_band_does_not_hold_one, "band_bounds", "which does not hold 1"),
+    ("a_baseline_band_straddles_one_and_names_declared_columns", baseline_group_names_a_column_that_is_not_declared, "baseline_group_list", "groups its baseline by item_sku"),
     ("the_target_names_a_schema_and_a_table", target_loses_its_table, "target", "target declares no table"),
 )
 
