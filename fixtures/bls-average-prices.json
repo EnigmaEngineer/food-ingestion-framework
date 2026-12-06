@@ -1,0 +1,585 @@
+{
+ "Results": {
+  "series": [
+   {
+    "data": [
+     {
+      "footnotes": [
+       {}
+      ],
+      "latest": "true",
+      "period": "M10",
+      "periodName": "October",
+      "value": "6.755",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M09",
+      "periodName": "September",
+      "value": "6.792",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M08",
+      "periodName": "August",
+      "value": "6.923",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M07",
+      "periodName": "July",
+      "value": "6.885",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M06",
+      "periodName": "June",
+      "value": "6.825",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M05",
+      "periodName": "May",
+      "value": "6.745",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M04",
+      "periodName": "April",
+      "value": "6.899",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M03",
+      "periodName": "March",
+      "value": "6.701",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M02",
+      "periodName": "February",
+      "value": "6.739",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M01",
+      "periodName": "January",
+      "value": "6.752",
+      "year": "2026"
+     }
+    ],
+    "seriesID": "APU0000703112"
+   },
+   {
+    "data": [
+     {
+      "footnotes": [
+       {}
+      ],
+      "latest": "true",
+      "period": "M10",
+      "periodName": "October",
+      "value": "4.099",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M09",
+      "periodName": "September",
+      "value": "4.203",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M08",
+      "periodName": "August",
+      "value": "4.173",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M07",
+      "periodName": "July",
+      "value": "4.153",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M06",
+      "periodName": "June",
+      "value": "4.181",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M05",
+      "periodName": "May",
+      "value": "4.171",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M04",
+      "periodName": "April",
+      "value": "4.168",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M03",
+      "periodName": "March",
+      "value": "4.172",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M02",
+      "periodName": "February",
+      "value": "4.142",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M01",
+      "periodName": "January",
+      "value": "4.165",
+      "year": "2026"
+     }
+    ],
+    "seriesID": "APU0000FF1101"
+   },
+   {
+    "data": [
+     {
+      "footnotes": [
+       {}
+      ],
+      "latest": "true",
+      "period": "M10",
+      "periodName": "October",
+      "value": "2.084",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M09",
+      "periodName": "September",
+      "value": "1.992",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M08",
+      "periodName": "August",
+      "value": "1.977",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M07",
+      "periodName": "July",
+      "value": "2.003",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M06",
+      "periodName": "June",
+      "value": "2.154",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M05",
+      "periodName": "May",
+      "value": "2.489",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M04",
+      "periodName": "April",
+      "value": "2.689",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M03",
+      "periodName": "March",
+      "value": "2.255",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M02",
+      "periodName": "February",
+      "value": "1.902",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M01",
+      "periodName": "January",
+      "value": "1.791",
+      "year": "2026"
+     }
+    ],
+    "seriesID": "APU0000712311"
+   },
+   {
+    "data": [
+     {
+      "footnotes": [
+       {}
+      ],
+      "latest": "true",
+      "period": "M10",
+      "periodName": "October",
+      "value": "0.990",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M09",
+      "periodName": "September",
+      "value": "0.989",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M08",
+      "periodName": "August",
+      "value": "0.976",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M07",
+      "periodName": "July",
+      "value": "0.942",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M06",
+      "periodName": "June",
+      "value": "0.923",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M05",
+      "periodName": "May",
+      "value": "0.894",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M04",
+      "periodName": "April",
+      "value": "0.860",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M03",
+      "periodName": "March",
+      "value": "0.847",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M02",
+      "periodName": "February",
+      "value": "0.866",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M01",
+      "periodName": "January",
+      "value": "0.871",
+      "year": "2026"
+     }
+    ],
+    "seriesID": "APU0000712112"
+   },
+   {
+    "data": [
+     {
+      "footnotes": [
+       {}
+      ],
+      "latest": "true",
+      "period": "M10",
+      "periodName": "October",
+      "value": "0.536",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M09",
+      "periodName": "September",
+      "value": "0.545",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M08",
+      "periodName": "August",
+      "value": "0.548",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M07",
+      "periodName": "July",
+      "value": "0.543",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M06",
+      "periodName": "June",
+      "value": "0.544",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M05",
+      "periodName": "May",
+      "value": "0.544",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M04",
+      "periodName": "April",
+      "value": "0.543",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M03",
+      "periodName": "March",
+      "value": "0.549",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M02",
+      "periodName": "February",
+      "value": "0.549",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M01",
+      "periodName": "January",
+      "value": "0.565",
+      "year": "2026"
+     }
+    ],
+    "seriesID": "APU0000701111"
+   },
+   {
+    "data": [
+     {
+      "footnotes": [
+       {}
+      ],
+      "latest": "true",
+      "period": "M10",
+      "periodName": "October",
+      "value": "2.320",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M09",
+      "periodName": "September",
+      "value": "2.272",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M08",
+      "periodName": "August",
+      "value": "2.272",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M07",
+      "periodName": "July",
+      "value": "2.189",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M06",
+      "periodName": "June",
+      "value": "2.141",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M05",
+      "periodName": "May",
+      "value": "2.191",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M04",
+      "periodName": "April",
+      "value": "2.250",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M03",
+      "periodName": "March",
+      "value": "2.348",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M02",
+      "periodName": "February",
+      "value": "2.500",
+      "year": "2026"
+     },
+     {
+      "footnotes": [
+       {}
+      ],
+      "period": "M01",
+      "periodName": "January",
+      "value": "2.577",
+      "year": "2026"
+     }
+    ],
+    "seriesID": "APU0000708111"
+   }
+  ]
+ },
+ "message": [],
+ "responseTime": 23,
+ "status": "REQUEST_SUCCEEDED"
+}

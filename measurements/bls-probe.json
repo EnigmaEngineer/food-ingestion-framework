@@ -1,0 +1,13 @@
+{
+ "bases_needing_conversion": 1,
+ "capture_identified_by": "newest_month",
+ "items_with_no_price": [],
+ "months_covered": 10,
+ "newest_month": "2026-10",
+ "reproducible": false,
+ "rows": 60,
+ "series_answered": 6,
+ "series_requested": 6,
+ "usda_price_rows_status": 403,
+ "why_not_reproducible": "BLS revises and extends these series every month, so the row count and the newest month are a property of the date the capture was taken"
+}

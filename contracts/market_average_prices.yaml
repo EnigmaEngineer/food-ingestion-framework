@@ -1,0 +1,48 @@
+# The second real source and the one that carries actual prices. The USDA Market News
+# row endpoint has them and refuses an unauthenticated caller, so the market reference
+# here is the BLS average price series, which answers with no key at all.
+#
+# published_unit and per_invoice_unit are the fields that matter. BLS states a series
+# unit in the series title and not in any field of the payload, so both come from the
+# series catalogue in ingest/market.py. per_invoice_unit is how many invoice units one
+# published unit is, and for eggs it is twelve. A load that drops it gives a price
+# variance of about minus ninety two percent on an item priced correctly.
+source_id: market_average_prices
+connector: http_public
+schedule: "0 7 2 * *"
+watermark_column: price_month
+target:
+  schema: raw
+  table: market_average_prices
+primary_key: [item_code, price_year, price_month]
+required: [item_code, series_id, price_year, price_month, published_price, published_unit, per_invoice_unit]
+columns:
+  - name: item_code
+    type: string
+  - name: series_id
+    type: string
+  - name: price_year
+    type: integer
+    unit: each
+    unit_note: calendar year of the published month
+    range: [2000, 2100]
+  - name: price_month
+    type: integer
+    unit: each
+    range: [1, 12]
+  - name: published_price
+    type: number
+    unit: usd
+    # A published average price per unit. Ten dollars a pound would be a different
+    # product rather than a bad month, and nothing in this basket is near it.
+    range: [0, 100]
+  - name: published_unit
+    type: string
+  - name: per_invoice_unit
+    type: number
+    unit: each
+    unit_note: how many invoice units one published unit is
+    # Never zero. A zero divides in the staging model and a null drops the row from
+    # every downstream join, so the floor here is exclusive in the dbt test and the
+    # range is the coarse version of the same refusal.
+    range: [0.001, 1000]
