@@ -319,7 +319,15 @@ def test_the_identity_share_boundary_is_the_value_it_claims(doc):
     """At exactly the share, the finding is a batch break and not a row break.
 
     A mutant moved this from greater or equal to greater and survived, because no arm
-    landed on the boundary. Ten rows with one bad one is exactly a tenth.
+    landed on the boundary. Ten rows with one bad one was exactly a tenth and it was the
+    arm that killed it.
+
+    The derived floor then took that arm away. A share only means anything once one bad
+    row sits below the threshold, which needs eleven rows against a tenth, so ten rows
+    no longer reach the comparison at all. Twenty rows with two bad is the smallest batch
+    that is over the floor and lands exactly on the share, and it is the arm that keeps
+    the mutant killable. Moving the floor without moving this number puts the survivor
+    back.
     """
     def row(i, bad=False):
         return {
@@ -328,8 +336,10 @@ def test_the_identity_share_boundary_is_the_value_it_claims(doc):
             "quantity": 10.0, "quantity_unit": "lb", "unit_price": 2.0,
             "extended_cost": 25.0 if bad else 20.0,
         }
-    ten = [row(i, bad=(i == 0)) for i in range(10)]
-    assert [f.kind for f in drift.the_declared_identity_holds(doc, ten)] == ["identity_break"]
+    twenty = [row(i, bad=(i < 2)) for i in range(20)]
+    on_the_share = drift.the_declared_identity_holds(doc, twenty)
+    assert [f.kind for f in on_the_share] == ["identity_break"]
+    assert on_the_share[0].observed == 0.1
     eleven = [row(i, bad=(i == 0)) for i in range(11)]
     assert [f.kind for f in drift.the_declared_identity_holds(doc, eleven)] == ["identity_row_break"]
 
@@ -353,10 +363,12 @@ def test_the_identity_tolerance_separates_a_rounding_from_a_real_gap(doc):
     under = dict(base, extended_cost=20.005)
     assert drift.the_declared_identity_holds(doc, [under]) == []
     over = dict(base, extended_cost=20.02)
-    # One row of one is the whole batch, so this is a batch break by the share rule and
-    # not a row break. Asserting the row break here would be asserting the share rule
-    # backwards.
-    assert [f.kind for f in drift.the_declared_identity_holds(doc, [over])] == ["identity_break"]
+    # One row of one is under the derived floor, so the share cannot be read and the
+    # finding is a row break. It was a batch break here until 12-07, which is what made
+    # a replay of a single released row read as a changed source.
+    assert [f.kind for f in drift.the_declared_identity_holds(doc, [over])] == [
+        "identity_row_break"
+    ]
 
 
 def test_a_row_with_a_null_in_the_identity_is_skipped_and_not_failed(doc):
@@ -425,3 +437,52 @@ def test_an_unbaselined_group_reports_its_median_at_the_precision_it_claims(doc,
     assert findings
     for f in findings:
         assert f.observed == round(f.observed, 6)
+
+
+def test_the_share_floor_is_derived_from_the_share_and_not_a_constant(doc):
+    """Move the share and the floor moves with it.
+
+    A chosen floor goes stale the moment somebody widens the share, and nothing in the
+    file says the two disagree. Eleven rows against a tenth and six against a fifth are
+    the two smallest batches where one bad row is under the threshold.
+    """
+    def row(i, bad=False):
+        return {
+            "invoice_no": "INV-1", "invoice_line": i, "invoiced_at": "2026-10-01T06:30:00",
+            "supplier_id": "SUP-ATLANTIC", "item_code": "BF-GRND-81",
+            "quantity": 10.0, "quantity_unit": "lb", "unit_price": 2.0,
+            "extended_cost": 25.0 if bad else 20.0,
+        }
+
+    def kinds(n, bad, share):
+        batch = [row(i, bad=(i < bad)) for i in range(n)]
+        return [f.kind for f in drift.the_declared_identity_holds(doc, batch, share)]
+
+    # At a tenth the floor is eleven. Ten rows with two bad is a fifth of the batch and
+    # still reads as rows, because the batch is too small for a share to mean anything.
+    assert kinds(10, 2, 0.1) == ["identity_row_break"]
+    assert kinds(11, 2, 0.1) == ["identity_break"]
+    # At a fifth the floor drops to six, so the same eleven row case is unaffected and a
+    # six row batch now reaches the comparison.
+    assert kinds(5, 2, 0.2) == ["identity_row_break"]
+    assert kinds(6, 2, 0.2) == ["identity_break"]
+
+
+def test_one_bad_row_in_a_batch_at_the_floor_is_still_a_row_break(doc):
+    """The case the floor exists for, stated as the thing a reviewer does.
+
+    A reviewer releases ten rows and one of them is still wrong. Under the share alone
+    that is a tenth of the batch and the nine good rows were refused with it.
+    """
+    def row(i, bad=False):
+        return {
+            "invoice_no": "INV-1", "invoice_line": i, "invoiced_at": "2026-10-01T06:30:00",
+            "supplier_id": "SUP-ATLANTIC", "item_code": "BF-GRND-81",
+            "quantity": 10.0, "quantity_unit": "lb", "unit_price": 2.0,
+            "extended_cost": 25.0 if bad else 20.0,
+        }
+
+    ten = [row(i, bad=(i == 0)) for i in range(10)]
+    found = drift.the_declared_identity_holds(doc, ten)
+    assert [f.kind for f in found] == ["identity_row_break"]
+    assert found[0].rows == [0]

@@ -1,0 +1,2258 @@
+{
+ "azure_configuration": {
+  "blocks": 65,
+  "defects": 22,
+  "defects_naming_the_expected_reason": 22,
+  "defects_planted": 22,
+  "defects_refused": 22,
+  "defects_that_trip_a_second_rule": 1,
+  "findings_on_the_committed_configuration": 0,
+  "per_rule": [
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_mailbox_workflow_has_no_duplicate_guard"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_paged_workflow_walks_without_a_bound"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_runtime_authorization_key_is_published"
+   },
+   {
+    "covered": 3,
+    "defects": 3,
+    "details": 3,
+    "read": 1,
+    "rule": "a_secret_bearing_action_leaves_its_run_history_readable"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_secret_value_sits_in_the_configuration"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_source_linked_service_names_no_runtime"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_trigger_is_active_with_no_runtime_declared"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_trust_variable_carries_a_default"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_workflow_deletes_a_file_it_did_not_archive"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_workflow_identity_can_write_the_secret_it_reads"
+   },
+   {
+    "covered": 2,
+    "defects": 3,
+    "details": 3,
+    "read": 2,
+    "rule": "the_pipeline_copies_without_reconciling"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_sql_linked_service_holds_a_connection_string"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "the_storage_account_permits_a_shared_key"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_vault_can_be_purged"
+   }
+  ],
+  "pipeline_activities": 3,
+  "rules": 14,
+  "rules_reading_two_collections": 5,
+  "rules_whose_defects_all_fail_differently": 14,
+  "rules_with_full_collection_coverage": 14,
+  "tf_files": 7,
+  "workflow_actions": 25,
+  "workflow_definitions": 3
+ },
+ "band_calibration": {
+  "band": [
+   0.7,
+   1.4
+  ],
+  "band_is_available_for": [
+   "unit_price"
+  ],
+  "band_is_unavailable_for": [
+   "quantity"
+  ],
+  "banded_column": "unit_price",
+  "clean_ratios_outside_the_band": {
+   "quantity": 163,
+   "unit_price": 0
+  },
+  "day_halves": 7,
+  "per_column": {
+   "quantity": {
+    "comparisons": 360,
+    "max": 5.0299,
+    "median": 1.0033,
+    "min": 0.1957,
+    "p05": 0.474,
+    "p95": 2.175
+   },
+   "unit_price": {
+    "comparisons": 360,
+    "max": 1.1855,
+    "median": 0.9979,
+    "min": 0.8652,
+    "p05": 0.9137,
+    "p95": 1.0932
+   }
+  },
+  "seeds": 60,
+  "unit_confusion_factors": {
+   "kg_read_as_lb": 2.2046,
+   "lb_read_as_kg": 0.4536
+  }
+ },
+ "batch_checks": {
+  "clean_batch": {
+   "by_kind": {},
+   "findings": 0,
+   "rows_flagged": 0,
+   "rows_total": 84,
+   "verdict": "pass"
+  },
+  "renamed_column_batch": {
+   "by_kind": {
+    "missing_required": 84,
+    "unexpected_column": 84
+   },
+   "findings": 168,
+   "rows_flagged": 84,
+   "rows_total": 84,
+   "verdict": "break"
+  },
+  "resent_lines_batch": {
+   "by_kind": {
+    "duplicate_key": 26
+   },
+   "findings": 26,
+   "rows_flagged": 26,
+   "rows_total": 110,
+   "verdict": "break"
+  }
+ },
+ "connector_arrivals": {
+  "arms": [
+   {
+    "arm": "sftp.clean",
+    "basis": "declared",
+    "declaration_scope": "file",
+    "declared_rows": 18,
+    "findings_by_kind": {},
+    "note": "the file as the supplier wrote it",
+    "parts": 1,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 18,
+    "rows_landed": 18,
+    "transport": "sftp",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "sftp.lost_one_line",
+    "basis": "declared",
+    "declaration_scope": "file",
+    "declared_rows": 18,
+    "findings_by_kind": {},
+    "note": "one data line gone, header and trailer intact",
+    "parts": 1,
+    "reconciled": false,
+    "row_count_variance": -1,
+    "rows_arrived": 17,
+    "rows_landed": 17,
+    "transport": "sftp",
+    "variance_after_quarantine": -816.81,
+    "variance_on_arrival": -816.81,
+    "verdict": "break"
+   },
+   {
+    "arm": "sftp.redelivered",
+    "basis": "declared",
+    "declaration_scope": "file",
+    "declared_rows": 36,
+    "findings_by_kind": {
+     "duplicate_key": 18
+    },
+    "note": "the same file twice, so both sides of the sum double",
+    "parts": 2,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 36,
+    "rows_landed": 18,
+    "transport": "sftp",
+    "variance_after_quarantine": -6777.48,
+    "variance_on_arrival": 0.0,
+    "verdict": "break"
+   },
+   {
+    "arm": "mailbox.clean",
+    "basis": "declared",
+    "declaration_scope": "message",
+    "declared_rows": 18,
+    "findings_by_kind": {},
+    "note": "one message, three attachments, one declaration",
+    "parts": 3,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 18,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "mailbox.quoted_in_reply",
+    "basis": "declared",
+    "declaration_scope": "message",
+    "declared_rows": 18,
+    "findings_by_kind": {
+     "duplicate_key": 6
+    },
+    "note": "an attachment repeated inside the message, below the declared scope",
+    "parts": 4,
+    "reconciled": false,
+    "row_count_variance": 6,
+    "rows_arrived": 24,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 3831.57,
+    "verdict": "break"
+   },
+   {
+    "arm": "mailbox.redelivered",
+    "basis": "declared",
+    "declaration_scope": "message",
+    "declared_rows": 36,
+    "findings_by_kind": {
+     "duplicate_key": 18
+    },
+    "note": "the same message twice, at the declared scope",
+    "parts": 6,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 36,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": -6777.48,
+    "variance_on_arrival": 0.0,
+    "verdict": "break"
+   },
+   {
+    "arm": "api.clean",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {},
+    "note": "four pages walked to the end of the cursor",
+    "parts": 4,
+    "reconciled": true,
+    "row_count_variance": 0,
+    "rows_arrived": 30,
+    "rows_landed": 30,
+    "transport": "oauth_api",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "api.page_boundary_overlap",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {
+     "duplicate_key": 1
+    },
+    "note": "one record repeated across a page edge, below the envelope scope",
+    "parts": 4,
+    "reconciled": false,
+    "row_count_variance": 1,
+    "rows_arrived": 31,
+    "rows_landed": 30,
+    "transport": "oauth_api",
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 311.81,
+    "verdict": "break"
+   },
+   {
+    "arm": "api.page_capped_silently",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {},
+    "note": "a page returns fewer rows than it holds and says nothing",
+    "parts": 4,
+    "reconciled": false,
+    "row_count_variance": -6,
+    "rows_arrived": 24,
+    "rows_landed": 24,
+    "transport": "oauth_api",
+    "variance_after_quarantine": -3530.27,
+    "variance_on_arrival": -3530.27,
+    "verdict": "break"
+   },
+   {
+    "arm": "api.token_expired_midway",
+    "basis": "declared",
+    "declaration_scope": "result_set",
+    "declared_rows": 30,
+    "findings_by_kind": {},
+    "note": "paging stops early and the client reads it as the end",
+    "parts": 2,
+    "reconciled": false,
+    "row_count_variance": -14,
+    "rows_arrived": 16,
+    "rows_landed": 16,
+    "transport": "oauth_api",
+    "variance_after_quarantine": -7619.32,
+    "variance_on_arrival": -7619.32,
+    "verdict": "break"
+   },
+   {
+    "arm": "mailbox.declaration_stripped",
+    "basis": "none",
+    "declaration_scope": "message",
+    "declared_rows": null,
+    "findings_by_kind": {},
+    "note": "the supplier stops writing the count, so there is nothing to compare",
+    "parts": 3,
+    "reconciled": false,
+    "row_count_variance": null,
+    "rows_arrived": 18,
+    "rows_landed": 18,
+    "transport": "mailbox",
+    "variance_after_quarantine": null,
+    "variance_on_arrival": null,
+    "verdict": "break"
+   }
+  ],
+  "arms_missed_but_flagged_by_key_check": 2,
+  "arms_reconciliation_caught": 6,
+  "arms_reconciliation_missed": 2,
+  "arms_total": 11,
+  "attachments_per_message": 3,
+  "declaration_scopes": [
+   "file",
+   "message",
+   "result_set"
+  ],
+  "invoice_rows": 18,
+  "order_rows": 30,
+  "page_size": 8,
+  "reader_refusals": [
+   {
+    "arm": "sftp.transfer_cut",
+    "detail": "the last line is not a trailer, so the transfer was cut short: 'INV-MID-1001,11,2026-10-02",
+    "note": "the trailer goes with the tail, so the file has lost its own claim",
+    "refused_by_reader": true,
+    "transport": "sftp"
+   }
+  ]
+ },
+ "connector_cost": {
+  "crossovers": [
+   {
+    "cheaper_at_one_item": "mailbox_supplier_invoices",
+    "items_where_the_order_reverses": null,
+    "items_where_they_are_equal": [],
+    "left": "mailbox_supplier_invoices",
+    "left_iterates": [],
+    "right": "oauth_vendor_orders",
+    "right_iterates": [
+     "walk_the_cursor"
+    ]
+   },
+   {
+    "cheaper_at_one_item": "mailbox_supplier_invoices",
+    "items_where_the_order_reverses": null,
+    "items_where_they_are_equal": [],
+    "left": "mailbox_supplier_invoices",
+    "left_iterates": [],
+    "right": "sftp_pos_sales",
+    "right_iterates": [
+     "for_each_file"
+    ]
+   },
+   {
+    "cheaper_at_one_item": "sftp_pos_sales",
+    "items_where_the_order_reverses": 3,
+    "items_where_they_are_equal": [
+     2
+    ],
+    "left": "oauth_vendor_orders",
+    "left_iterates": [
+     "walk_the_cursor"
+    ],
+    "right": "sftp_pos_sales",
+    "right_iterates": [
+     "for_each_file"
+    ]
+   }
+  ],
+  "item_counts": [
+   1,
+   10,
+   50
+  ],
+  "per_workflow": [
+   {
+    "bills_when_idle": false,
+    "executions_per_month_at": {
+     "1": null,
+     "10": null,
+     "50": null
+    },
+    "fixed_per_run": {
+     "built_in_action": 5,
+     "standard_connector": 0
+    },
+    "has_a_loop": true,
+    "per_item_per_run": {
+     "built_in_action": 1,
+     "standard_connector": 0
+    },
+    "runs_per_month": null,
+    "trigger_type": "ApiConnectionNotification",
+    "workflow": "mailbox_supplier_invoices"
+   },
+   {
+    "bills_when_idle": true,
+    "executions_per_month_at": {
+     "1": {
+      "built_in_action": 1460.0,
+      "standard_connector": 0.0,
+      "trigger": 121.67
+     },
+     "10": {
+      "built_in_action": 6935.0,
+      "standard_connector": 0.0,
+      "trigger": 121.67
+     },
+     "50": {
+      "built_in_action": 31268.33,
+      "standard_connector": 0.0,
+      "trigger": 121.67
+     }
+    },
+    "fixed_per_run": {
+     "built_in_action": 7,
+     "standard_connector": 0
+    },
+    "has_a_loop": true,
+    "per_item_per_run": {
+     "built_in_action": 5,
+     "standard_connector": 0
+    },
+    "runs_per_month": 121.67,
+    "trigger_type": "Recurrence",
+    "workflow": "oauth_vendor_orders"
+   },
+   {
+    "bills_when_idle": true,
+    "executions_per_month_at": {
+     "1": {
+      "built_in_action": 547.5,
+      "standard_connector": 730.0,
+      "trigger": 182.5
+     },
+     "10": {
+      "built_in_action": 2190.0,
+      "standard_connector": 5657.5,
+      "trigger": 182.5
+     },
+     "50": {
+      "built_in_action": 9490.0,
+      "standard_connector": 27557.5,
+      "trigger": 182.5
+     }
+    },
+    "fixed_per_run": {
+     "built_in_action": 2,
+     "standard_connector": 1
+    },
+    "has_a_loop": true,
+    "per_item_per_run": {
+     "built_in_action": 1,
+     "standard_connector": 3
+    },
+    "runs_per_month": 182.5,
+    "trigger_type": "Recurrence",
+    "workflow": "sftp_pos_sales"
+   }
+  ],
+  "rate_keys": [
+   "built_in_action",
+   "standard_connector",
+   "trigger"
+  ],
+  "rates_verified": false,
+  "workflows": 3,
+  "workflows_with_a_loop": 3
+ },
+ "contract_rules": {
+  "per_rule": [
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "a_declared_unit_column_is_a_declared_string_column"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "every_column_declares_a_known_type"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_identity_names_declared_numeric_columns"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_numeric_column_declares_a_plausible_range"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_numeric_column_declares_a_unit"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_primary_key_column_is_declared"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "every_required_column_is_declared"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "every_top_level_key_is_present"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "no_column_name_is_declared_twice"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "the_connector_is_one_this_framework_runs"
+   },
+   {
+    "covered": 1,
+    "read": 1,
+    "rule": "the_target_names_a_schema_and_a_table"
+   },
+   {
+    "covered": 2,
+    "read": 2,
+    "rule": "the_watermark_column_is_declared_and_orderable"
+   }
+  ],
+  "rules": 13,
+  "rules_reading_two_collections": 8,
+  "rules_with_full_collection_coverage": 13
+ },
+ "contracts": {
+  "contracts": 9,
+  "per_contract": [
+   {
+    "columns": 6,
+    "connector": "logic_app_http_oauth",
+    "findings": 0,
+    "numeric_columns": 1,
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "columns": 5,
+    "connector": "data_factory_sql_server",
+    "findings": 0,
+    "numeric_columns": 1,
+    "source_id": "inventory_counts"
+   },
+   {
+    "columns": 7,
+    "connector": "http_public",
+    "findings": 0,
+    "numeric_columns": 4,
+    "source_id": "market_average_prices"
+   },
+   {
+    "columns": 5,
+    "connector": "logic_app_sftp",
+    "findings": 0,
+    "numeric_columns": 2,
+    "source_id": "pos_sales"
+   },
+   {
+    "columns": 9,
+    "connector": "logic_app_mailbox",
+    "findings": 0,
+    "numeric_columns": 3,
+    "source_id": "supplier_invoices"
+   },
+   {
+    "columns": 10,
+    "connector": "http_public",
+    "findings": 0,
+    "numeric_columns": 0,
+    "source_id": "usda_market_reports"
+   },
+   {
+    "columns": 9,
+    "connector": "data_factory_blob",
+    "findings": 0,
+    "numeric_columns": 3,
+    "source_id": "vendor_credits"
+   },
+   {
+    "columns": 7,
+    "connector": "logic_app_http_oauth",
+    "findings": 0,
+    "numeric_columns": 2,
+    "source_id": "vendor_orders"
+   },
+   {
+    "columns": 6,
+    "connector": "logic_app_sftp",
+    "findings": 0,
+    "numeric_columns": 1,
+    "source_id": "waste_log"
+   }
+  ],
+  "total_columns": 64,
+  "total_findings": 0
+ },
+ "control_table": {
+  "loads_audited": 2,
+  "reconciliation_variance": [
+   0.0,
+   163771.95
+  ],
+  "sources_registered": 9,
+  "watermark_after_a_breaking_load": "2026-10-14T06:30:00",
+  "watermark_after_a_passing_load": "2026-10-14T06:30:00",
+  "watermark_survives_reregistration": true
+ },
+ "cost_variance": {
+  "agreement": [
+   {
+    "item_code": "BF-GRND-81",
+    "reference_unit_price": 6.755,
+    "share_apart": 0.00074,
+    "standard_unit_cost": 6.75
+   },
+   {
+    "item_code": "CH-BRST-BL",
+    "reference_unit_price": 4.099,
+    "share_apart": 0.000244,
+    "standard_unit_cost": 4.1
+   },
+   {
+    "item_code": "EG-LRGE-15",
+    "reference_unit_price": 0.193333,
+    "share_apart": 0.01724,
+    "standard_unit_cost": 0.19
+   },
+   {
+    "item_code": "FL-APUR-50",
+    "reference_unit_price": 0.536,
+    "share_apart": 0.007463,
+    "standard_unit_cost": 0.54
+   },
+   {
+    "item_code": "PO-RUSS-50",
+    "reference_unit_price": 2.084,
+    "share_apart": 0.62572,
+    "standard_unit_cost": 0.78
+   },
+   {
+    "item_code": "TO-ROMA-25",
+    "reference_unit_price": 0.99,
+    "share_apart": 0.333333,
+    "standard_unit_cost": 1.32
+   }
+  ],
+  "arms": [
+   {
+    "arm": "committed",
+    "basis_suspects": 2,
+    "egg_price_gap_share": -0.002084,
+    "items": 6,
+    "note": "the capture and the generator as committed",
+    "suspect_items": [
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 27239.05,
+     "items": 6,
+     "price_variance": -704.81,
+     "theoretical_cost": 14953.89,
+     "total_variance": 12285.16,
+     "unaccounted": 2029.93,
+     "usage_variance": 10960.04
+    },
+    "unpriced_menu_items": 0,
+    "widest_gap_share": 0.620267
+   },
+   {
+    "arm": "basis_conversion_dropped",
+    "basis_suspects": 3,
+    "egg_price_gap_share": -0.91684,
+    "items": 6,
+    "note": "every published unit treated as one invoice unit",
+    "suspect_items": [
+     "EG-LRGE-15",
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 27239.05,
+     "items": 6,
+     "price_variance": -4705.49,
+     "theoretical_cost": 14953.89,
+     "total_variance": 12285.16,
+     "unaccounted": 6030.61,
+     "usage_variance": 10960.04
+    },
+    "unpriced_menu_items": 0,
+    "widest_gap_share": 0.91684
+   },
+   {
+    "arm": "one_inventory_count",
+    "basis_suspects": 2,
+    "egg_price_gap_share": -0.002084,
+    "items": 6,
+    "note": "a single count date, so usage collapses to purchases",
+    "suspect_items": [
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 26579.39,
+     "items": 6,
+     "price_variance": -704.81,
+     "theoretical_cost": 14953.89,
+     "total_variance": 11625.5,
+     "unaccounted": 1988.9,
+     "usage_variance": 10341.41
+    },
+    "unpriced_menu_items": 0,
+    "widest_gap_share": 0.620267
+   },
+   {
+    "arm": "menu_item_with_no_recipe",
+    "basis_suspects": 2,
+    "egg_price_gap_share": -0.002084,
+    "items": 6,
+    "note": "a sold menu item the recipe seed does not cover",
+    "suspect_items": [
+     "PO-RUSS-50",
+     "TO-ROMA-25"
+    ],
+    "totals": {
+     "actual_cost": 27239.05,
+     "items": 6,
+     "price_variance": -704.81,
+     "theoretical_cost": 13080.99,
+     "total_variance": 14158.06,
+     "unaccounted": 2029.93,
+     "usage_variance": 12832.94
+    },
+    "unpriced_menu_items": 1,
+    "widest_gap_share": 0.620267
+   }
+  ],
+  "bases_needing_conversion": 1,
+  "basis_suspect_threshold": 0.25,
+  "generator_price_multiplier": [
+   0.9,
+   1.15
+  ],
+  "items_below_theoretical_usage": 1,
+  "months_covered": 10,
+  "newest_month": "2026-10",
+  "per_item": [
+   {
+    "actual_cost": 14811.13,
+    "item_code": "BF-GRND-81",
+    "price_gap_share": 0.072909,
+    "price_variance": 967.59,
+    "theoretical_cost": 8073.0,
+    "unaccounted": 49.11,
+    "usage_variance": 5721.43
+   },
+   {
+    "actual_cost": 7194.89,
+    "item_code": "CH-BRST-BL",
+    "price_gap_share": 0.037528,
+    "price_variance": 258.86,
+    "theoretical_cost": 3853.34,
+    "unaccounted": -0.3,
+    "usage_variance": 3082.99
+   },
+   {
+    "actual_cost": 378.21,
+    "item_code": "EG-LRGE-15",
+    "price_gap_share": -0.002084,
+    "price_variance": -0.76,
+    "theoretical_cost": 1186.17,
+    "unaccounted": 6.5,
+    "usage_variance": -813.7
+   },
+   {
+    "actual_cost": 882.35,
+    "item_code": "FL-APUR-50",
+    "price_gap_share": 0.023928,
+    "price_variance": 20.93,
+    "theoretical_cost": 155.0,
+    "unaccounted": -6.74,
+    "usage_variance": 713.16
+   },
+   {
+    "actual_cost": 1576.97,
+    "item_code": "PO-RUSS-50",
+    "price_gap_share": -0.620267,
+    "price_variance": -2548.21,
+    "theoretical_cost": 999.65,
+    "unaccounted": 2570.86,
+    "usage_variance": 554.67
+   },
+   {
+    "actual_cost": 2395.5,
+    "item_code": "TO-ROMA-25",
+    "price_gap_share": 0.337394,
+    "price_variance": 596.78,
+    "theoretical_cost": 686.73,
+    "unaccounted": -589.5,
+    "usage_variance": 1701.49
+   }
+  ],
+  "price_rows_in_the_capture": 60,
+  "price_series": 6,
+  "standard_costs_within_two_percent_of_market": 4,
+  "unaccounted_share_of_total_variance": 0.165234
+ },
+ "dbt_project": {
+  "defects": 15,
+  "defects_naming_the_expected_reason": 15,
+  "defects_planted": 15,
+  "defects_refused": 15,
+  "defects_that_trip_a_second_rule": 0,
+  "findings_on_the_committed_project": 0,
+  "macros": 3,
+  "model_schemas": 3,
+  "models": 11,
+  "per_rule": [
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_model_has_no_entry_in_a_schema_file"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_model_schema_is_not_created_by_terraform"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_model_uses_a_var_the_project_does_not_declare"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_ref_names_something_that_is_not_there"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_source_column_is_not_on_the_table"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_source_table_is_not_in_the_warehouse_configuration"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "packages_names_something_that_cannot_be_installed"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_basis_division_is_missing"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_basis_threshold_disagrees_with_the_python_half"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "the_profile_database_is_not_the_one_terraform_builds"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_schema_override_is_absent"
+   }
+  ],
+  "reconciliation_rules": 4,
+  "rules": 11,
+  "rules_reading_two_collections": 4,
+  "rules_with_full_collection_coverage": 11,
+  "schema_files": 3,
+  "seeds": 2,
+  "source_columns": 25,
+  "source_tables": 4
+ },
+ "document_dates": {
+  "arms": 3,
+  "arms_naming_the_expected_reason": 3,
+  "arms_planted": 3,
+  "arms_refused": 3,
+  "authority": "fixtures/usda-published-7.json",
+  "capture_date": "2026-11-26",
+  "copies": 3,
+  "disagreements_on_the_committed_files": 0,
+  "per_arm": [
+   {
+    "collection": "the probe manifest",
+    "findings": 1,
+    "refused": true
+   },
+   {
+    "collection": "the README prose",
+    "findings": 1,
+    "refused": true
+   },
+   {
+    "collection": "the capture",
+    "findings": 2,
+    "refused": true
+   }
+  ]
+ },
+ "drift_quarantine": {
+  "a_band_is_declared_on_quantity": false,
+  "advisory_kinds": 2,
+  "arms": [
+   {
+    "arm": "no_drift",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": false,
+    "declared_unit_change": 0,
+    "drifted": false,
+    "held": false,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "the committed corpus, second half",
+    "rows": 42,
+    "rows_landed": 42,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 0,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "eggs_switch_to_pounds",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": true,
+    "declared_unit_change": 1,
+    "drifted": true,
+    "held": true,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "one group changes to the other permitted unit",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "declared_kg",
+    "baseline_shift_groups": 6,
+    "caught_by_anything": true,
+    "declared_unit_change": 6,
+    "drifted": true,
+    "held": true,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "the unit field says kg, which the contract does not permit",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 1,
+    "verdict": "hold"
+   },
+   {
+    "arm": "silent_kg_consistent",
+    "baseline_shift_groups": 6,
+    "caught_by_anything": true,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": true,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "quantity down, price up, money held, unit field stale",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "silent_kg_partial",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": true,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": true,
+    "identity_break": 1,
+    "identity_row_break": 0,
+    "note": "only the quantity field moved, so the money stops reconciling",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "ounces_second_half",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": true,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": true,
+    "identity_break": 1,
+    "identity_row_break": 0,
+    "note": "the loud direction, partly caught by the range alone",
+    "rows": 42,
+    "rows_landed": 0,
+    "rows_out_of_range": 18,
+    "rows_quarantined": 42,
+    "unbaselined_groups": 0,
+    "unpermitted_declared_unit": 0,
+    "verdict": "hold"
+   },
+   {
+    "arm": "silent_kg_cold_start",
+    "baseline_shift_groups": 0,
+    "caught_by_anything": false,
+    "declared_unit_change": 0,
+    "drifted": true,
+    "held": false,
+    "identity_break": 0,
+    "identity_row_break": 0,
+    "note": "the same silent batch against a source with no history",
+    "rows": 42,
+    "rows_landed": 42,
+    "rows_out_of_range": 0,
+    "rows_quarantined": 0,
+    "unbaselined_groups": 6,
+    "unpermitted_declared_unit": 0,
+    "verdict": "pass"
+   }
+  ],
+  "arms_graded_over_rows": 42,
+  "baseline_built_from_rows": 42,
+  "baseline_groups": 6,
+  "baseline_loads": 1,
+  "clean_arms": 2,
+  "clean_arms_that_landed_every_row": 2,
+  "cold_chain": {
+   "arms": [
+    {
+     "arm": "cold_chain_as_generated",
+     "baseline_shift_groups": 0,
+     "caught_by_anything": false,
+     "declared_unit_change": 0,
+     "drifted": false,
+     "held": false,
+     "identity_break": 0,
+     "identity_row_break": 0,
+     "note": "two of five trucks report Celsius and both are permitted",
+     "rows": 240,
+     "rows_landed": 240,
+     "rows_out_of_range": 0,
+     "rows_quarantined": 0,
+     "unbaselined_groups": 0,
+     "unpermitted_declared_unit": 0,
+     "verdict": "pass"
+    },
+    {
+     "arm": "cold_chain_truck_relabels",
+     "baseline_shift_groups": 0,
+     "caught_by_anything": true,
+     "declared_unit_change": 1,
+     "drifted": true,
+     "held": true,
+     "identity_break": 0,
+     "identity_row_break": 0,
+     "note": "one Celsius truck starts claiming Fahrenheit for the same readings",
+     "rows": 240,
+     "rows_landed": 0,
+     "rows_out_of_range": 0,
+     "rows_quarantined": 240,
+     "unbaselined_groups": 0,
+     "unpermitted_declared_unit": 0,
+     "verdict": "hold"
+    }
+   ],
+   "rows": 240,
+   "rows_reporting_celsius": 96,
+   "temperature_family_is_additive": false
+  },
+  "drifted_arms": 7,
+  "drifted_arms_caught_by_nothing": 1,
+  "policy_kinds": 10,
+  "policy_kinds_holding_the_batch": 5,
+  "quantity_total_families": [
+   "count",
+   "weight"
+  ],
+  "quantity_total_is_cross_family": true,
+  "unknown_kind_disposition": "hold_batch"
+ },
+ "generators": {
+  "inventory_count_rows": 60,
+  "inventory_count_sha256": "78058f76ae3a8400c48066e9cd43564a94ba7ad63f89bfdf6c4ec2fa73bcd4a6",
+  "pos_sales_rows": 210,
+  "pos_sales_sha256": "731f81365077d6d6edec0b7d6fd4b7d38192be1f71176d7c9405525b92085eee",
+  "recipe_lines": 6,
+  "stream_is_unchanged_at_rate_zero": true,
+  "supplier_invoice_rows": 84,
+  "supplier_invoice_sha256": "3360afcb1acdee6e9a8980334f5ed6967d1817b11d5db9bf7037af9da6f525fa"
+ },
+ "incremental_load": {
+  "arms": [
+   {
+    "arm": "clean",
+    "findings_by_kind": {},
+    "row_count_variance": 0,
+    "rows_arrived": 84,
+    "rows_in_source_window": 84,
+    "rows_landed": 84,
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass",
+    "watermark_advanced": true
+   },
+   {
+    "arm": "lost_one_row",
+    "findings_by_kind": {},
+    "row_count_variance": -1,
+    "rows_arrived": 83,
+    "rows_in_source_window": 84,
+    "rows_landed": 83,
+    "variance_after_quarantine": -176.2,
+    "variance_on_arrival": -176.2,
+    "verdict": "break",
+    "watermark_advanced": false
+   },
+   {
+    "arm": "duplicated_one_row",
+    "findings_by_kind": {
+     "duplicate_key": 1
+    },
+    "row_count_variance": 1,
+    "rows_arrived": 85,
+    "rows_in_source_window": 84,
+    "rows_landed": 84,
+    "variance_after_quarantine": 0.0,
+    "variance_on_arrival": 176.2,
+    "verdict": "break",
+    "watermark_advanced": false
+   },
+   {
+    "arm": "substituted_one_row",
+    "findings_by_kind": {
+     "duplicate_key": 1
+    },
+    "row_count_variance": 0,
+    "rows_arrived": 84,
+    "rows_in_source_window": 84,
+    "rows_landed": 83,
+    "variance_after_quarantine": -171.19,
+    "variance_on_arrival": 0.11,
+    "verdict": "break",
+    "watermark_advanced": false
+   },
+   {
+    "arm": "unit_switch_to_kilograms",
+    "findings_by_kind": {},
+    "row_count_variance": 0,
+    "rows_arrived": 84,
+    "rows_in_source_window": 84,
+    "rows_landed": 84,
+    "variance_after_quarantine": -5965.749537,
+    "variance_on_arrival": -5965.749537,
+    "verdict": "break",
+    "watermark_advanced": false
+   }
+  ],
+  "closest_quantity_pair": {
+   "duplicated_index": 50,
+   "gap": 0.11,
+   "lost_index": 35
+  },
+  "late_arrival_race": {
+   "with_a_ceiling": {
+    "row_count_variance": 0,
+    "variance_on_arrival": 0.0,
+    "verdict": "pass"
+   },
+   "without_a_ceiling": {
+    "row_count_variance": -1,
+    "variance_on_arrival": -223.47,
+    "verdict": "break"
+   }
+  },
+  "source_and_loader_totals_agree_exactly": true,
+  "source_rows": 84,
+  "tolerance": 0.005
+ },
+ "measured": [
+  "contracts",
+  "contract_rules",
+  "planted_defects",
+  "generators",
+  "batch_checks",
+  "unit_drift",
+  "drift_quarantine",
+  "band_calibration",
+  "onboarding",
+  "usda_catalogue",
+  "control_table",
+  "incremental_load",
+  "watermark_source",
+  "connector_arrivals",
+  "stage_loads",
+  "azure_configuration",
+  "snowflake_configuration",
+  "cost_variance",
+  "dbt_project",
+  "report_model",
+  "connector_cost",
+  "teardown",
+  "document_dates"
+ ],
+ "measured_on": "2026-12-07",
+ "onboarding": {
+  "configuration_only": 2,
+  "needed_a_module_change": 1,
+  "per_source": [
+   {
+    "columns_declared": 6,
+    "comment_lines": 6,
+    "configuration_only": true,
+    "findings_against_the_earlier_unit_table": 0,
+    "findings_now": 0,
+    "first_finding_against_the_earlier_unit_table": null,
+    "modules": [],
+    "modules_changed": 0,
+    "numeric_columns": 1,
+    "source_id": "waste_log",
+    "yaml_lines": 37
+   },
+   {
+    "columns_declared": 9,
+    "comment_lines": 5,
+    "configuration_only": true,
+    "findings_against_the_earlier_unit_table": 0,
+    "findings_now": 0,
+    "first_finding_against_the_earlier_unit_table": null,
+    "modules": [],
+    "modules_changed": 0,
+    "numeric_columns": 3,
+    "source_id": "vendor_credits",
+    "yaml_lines": 49
+   },
+   {
+    "columns_declared": 6,
+    "comment_lines": 19,
+    "configuration_only": false,
+    "findings_against_the_earlier_unit_table": 3,
+    "findings_now": 0,
+    "first_finding_against_the_earlier_unit_table": "a_declared_unit_column_is_a_declared_string_column: column temperature permits unit degC which is not a known unit",
+    "modules": [
+     "ingest/units.py"
+    ],
+    "modules_changed": 1,
+    "numeric_columns": 1,
+    "source_id": "cold_chain_readings",
+    "yaml_lines": 50
+   }
+  ],
+  "refused_by_the_earlier_unit_table": 1,
+  "sources_onboarded": 3
+ },
+ "planted_defects": {
+  "defects_that_trip_a_second_rule": 26,
+  "expected_detail_found": 143,
+  "pairs": 189,
+  "planted": 143,
+  "refused": 143,
+  "unplantable": [
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "cold_chain_readings"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "inventory_counts"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "market_average_prices"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "pos_sales"
+   },
+   {
+    "defect": "numeric_column_loses_its_unit",
+    "rule": "every_numeric_column_declares_a_unit",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "numeric_column_declares_a_unit_nobody_reads",
+    "rule": "every_numeric_column_declares_a_unit",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "numeric_column_loses_its_range",
+    "rule": "every_numeric_column_declares_a_plausible_range",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "numeric_column_range_is_inverted",
+    "rule": "every_numeric_column_declares_a_plausible_range",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "usda_market_reports"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_credits"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_credits"
+   },
+   {
+    "defect": "unit_column_names_a_column_that_is_not_declared",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "vendor_orders"
+   },
+   {
+    "defect": "unit_column_points_at_a_numeric_column",
+    "rule": "a_declared_unit_column_is_a_declared_string_column",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "identity_names_a_column_that_is_not_declared",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "identity_names_a_column_that_measures_nothing",
+    "rule": "every_identity_names_declared_numeric_columns",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "baseline_band_does_not_hold_one",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "waste_log"
+   },
+   {
+    "defect": "baseline_group_names_a_column_that_is_not_declared",
+    "rule": "a_baseline_band_straddles_one_and_names_declared_columns",
+    "source_id": "waste_log"
+   }
+  ]
+ },
+ "report_model": {
+  "defects_naming_their_own_defect": 13,
+  "defects_planted": 13,
+  "defects_refused": 13,
+  "field_bindings": 21,
+  "figures_mapped_from_the_python_half": 6,
+  "findings_on_the_real_report": 0,
+  "measures": 14,
+  "pages": 3,
+  "relationships": 2,
+  "rules": 9,
+  "rules_without_a_defect_per_collection": [],
+  "tables": 4,
+  "visuals": 10,
+  "warehouse_tables_allowed": [
+   "inventory_counts",
+   "load_audit",
+   "market_average_prices",
+   "pos_sales",
+   "supplier_invoices"
+  ]
+ },
+ "snowflake_configuration": {
+  "audit_columns": 13,
+  "defects": 17,
+  "defects_naming_the_expected_reason": 17,
+  "defects_planted": 17,
+  "defects_refused": 17,
+  "defects_that_trip_a_second_rule": 0,
+  "findings_on_the_committed_configuration": 0,
+  "per_rule": [
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "a_copy_continues_past_errors_without_reading_rows_loaded"
+   },
+   {
+    "covered": 1,
+    "defects": 2,
+    "details": 2,
+    "read": 1,
+    "rule": "a_grant_always_applies"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_grant_does_not_manage_privileges_strictly"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_landing_column_rounds_finer_data"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_preview_resource_is_not_declared_in_the_provider"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "a_snowflake_trust_variable_carries_a_default"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "the_audit_ddl_disagrees_with_the_control_table"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_audit_role_can_change_its_own_evidence"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_copy_forces_a_reload"
+   },
+   {
+    "covered": 1,
+    "defects": 1,
+    "details": 1,
+    "read": 1,
+    "rule": "the_copy_purges_the_stage"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "the_stage_carries_a_credential"
+   },
+   {
+    "covered": 2,
+    "defects": 2,
+    "details": 2,
+    "read": 2,
+    "rule": "the_warehouse_never_suspends"
+   }
+  ],
+  "preview_resources_in_use": 2,
+  "rules": 12,
+  "rules_reading_two_collections": 4,
+  "rules_whose_defects_all_fail_differently": 12,
+  "rules_with_full_collection_coverage": 12,
+  "sql_files": 2
+ },
+ "stage_loads": {
+  "arms": [
+   {
+    "arm": "stage.clean",
+    "audit_files_loaded": 1,
+    "audit_files_skipped": 0,
+    "audit_verdict": "pass",
+    "control_basis": "declared",
+    "declared_rows": 6,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 1,
+    "files_loaded": 1,
+    "files_skipped": 0,
+    "forced": false,
+    "note": "one file, one COPY, nothing in load metadata yet",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": 0,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 6,
+    "rows_parsed": 6,
+    "variance": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "stage.same_path_redelivered",
+    "audit_files_loaded": 0,
+    "audit_files_skipped": 1,
+    "audit_verdict": "no_op",
+    "control_basis": "none",
+    "declared_rows": null,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 1,
+    "files_loaded": 0,
+    "files_skipped": 1,
+    "forced": false,
+    "note": "the supplier sent the same file again under the same name",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": null,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 0,
+    "rows_parsed": 0,
+    "variance": null,
+    "verdict": "no_op"
+   },
+   {
+    "arm": "stage.resend_second_name",
+    "audit_files_loaded": 1,
+    "audit_files_skipped": 1,
+    "audit_verdict": "pass",
+    "control_basis": "declared",
+    "declared_rows": 6,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 2,
+    "files_loaded": 1,
+    "files_skipped": 1,
+    "forced": false,
+    "note": "the same rows under a second name, which load metadata has never seen",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": 0,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 6,
+    "rows_parsed": 6,
+    "variance": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "stage.overwritten_in_place",
+    "audit_files_loaded": 1,
+    "audit_files_skipped": 0,
+    "audit_verdict": "partial",
+    "control_basis": "declared",
+    "declared_rows": 6,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 1,
+    "files_loaded": 1,
+    "files_skipped": 0,
+    "forced": false,
+    "note": "the supplier corrected one row and overwrote the file at the same path",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": 0,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 6,
+    "rows_parsed": 6,
+    "variance": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "stage.forced_reload",
+    "audit_files_loaded": 1,
+    "audit_files_skipped": 0,
+    "audit_verdict": "pass",
+    "control_basis": "declared",
+    "declared_rows": 6,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 1,
+    "files_loaded": 1,
+    "files_skipped": 0,
+    "forced": true,
+    "note": "FORCE on a path already in load metadata",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": 0,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 6,
+    "rows_parsed": 6,
+    "variance": 0.0,
+    "verdict": "pass"
+   },
+   {
+    "arm": "stage.on_error_continue",
+    "audit_files_loaded": 1,
+    "audit_files_skipped": 0,
+    "audit_verdict": "hold",
+    "control_basis": "declared",
+    "declared_rows": 6,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 1,
+    "files_loaded": 1,
+    "files_skipped": 0,
+    "forced": false,
+    "note": "two rows the file format cannot parse, loaded past",
+    "on_error": "CONTINUE",
+    "row_variance": -2,
+    "rows_dropped_by_format": 2,
+    "rows_loaded": 4,
+    "rows_parsed": 6,
+    "variance": -101.28,
+    "verdict": "break"
+   },
+   {
+    "arm": "stage.on_error_abort",
+    "audit_files_loaded": 0,
+    "audit_files_skipped": 0,
+    "audit_verdict": "hold",
+    "control_basis": "none",
+    "declared_rows": null,
+    "duplicate_keys": 0,
+    "files_failed": 1,
+    "files_listed": 1,
+    "files_loaded": 0,
+    "files_skipped": 0,
+    "forced": false,
+    "note": "the same file with the default, which fails the whole statement",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": null,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 0,
+    "rows_parsed": 0,
+    "variance": null,
+    "verdict": "break"
+   },
+   {
+    "arm": "stage.on_error_skip_file",
+    "audit_files_loaded": 1,
+    "audit_files_skipped": 0,
+    "audit_verdict": "hold",
+    "control_basis": "declared",
+    "declared_rows": 6,
+    "duplicate_keys": 0,
+    "files_failed": 1,
+    "files_listed": 2,
+    "files_loaded": 1,
+    "files_skipped": 0,
+    "forced": false,
+    "note": "the bad file dropped and a clean file in the same COPY kept",
+    "on_error": "SKIP_FILE",
+    "row_variance": 0,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 6,
+    "rows_parsed": 6,
+    "variance": 0.0,
+    "verdict": "break"
+   },
+   {
+    "arm": "stage.no_trailer",
+    "audit_files_loaded": 1,
+    "audit_files_skipped": 0,
+    "audit_verdict": "hold",
+    "control_basis": "none",
+    "declared_rows": null,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 1,
+    "files_loaded": 1,
+    "files_skipped": 0,
+    "forced": false,
+    "note": "a file with no declaration at the end of it",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": null,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 6,
+    "rows_parsed": 6,
+    "variance": null,
+    "verdict": "break"
+   },
+   {
+    "arm": "stage.empty_prefix",
+    "audit_files_loaded": 0,
+    "audit_files_skipped": 0,
+    "audit_verdict": "hold",
+    "control_basis": "none",
+    "declared_rows": null,
+    "duplicate_keys": 0,
+    "files_failed": 0,
+    "files_listed": 0,
+    "files_loaded": 0,
+    "files_skipped": 0,
+    "forced": false,
+    "note": "nothing in the stage at all, which is not the same as everything skipped",
+    "on_error": "ABORT_STATEMENT",
+    "row_variance": null,
+    "rows_dropped_by_format": 0,
+    "rows_loaded": 0,
+    "rows_parsed": 0,
+    "variance": null,
+    "verdict": "break"
+   }
+  ],
+  "arms_breaking": 5,
+  "arms_no_op": 1,
+  "arms_passing": 4,
+  "arms_total": 10,
+  "control_column": "extended_cost",
+  "declared_total": 2654.08,
+  "duplication_visibility": {
+   "second_path_same_rows": {
+    "duplicate_keys": 6,
+    "files_loaded": 2,
+    "reconciliation_verdict": "pass",
+    "row_variance": 0,
+    "rows_loaded": 12,
+    "variance": 0.0
+   },
+   "single_path": {
+    "duplicate_keys": 0,
+    "files_loaded": 1,
+    "reconciliation_verdict": "pass",
+    "row_variance": 0,
+    "rows_loaded": 6,
+    "variance": 0.0
+   }
+  },
+  "model": true,
+  "model_note": "a local model of three documented COPY INTO behaviours and not a Snowflake run, because this repository has no Snowflake trust",
+  "one_copy_duplicate_keys": 6,
+  "one_copy_rows_loaded": 12,
+  "one_copy_variance": 0.0,
+  "overwritten_in_place_across_two_copies": {
+   "audit_rows_reporting_a_break": 0,
+   "audited_absolute_variance": 0.0,
+   "audited_rows_loaded": 12,
+   "copies": 2,
+   "distinct_keys_in_target": 6,
+   "duplicate_key_findings": 6,
+   "duplicated_rows_in_target": 6,
+   "per_copy": [
+    {
+     "files_loaded": 1,
+     "files_skipped": 0,
+     "load_id": 1,
+     "rows_loaded": 6,
+     "variance": 0.0,
+     "verdict": "pass"
+    },
+    {
+     "files_loaded": 1,
+     "files_skipped": 0,
+     "load_id": 2,
+     "rows_loaded": 6,
+     "variance": 0.0,
+     "verdict": "pass"
+    }
+   ],
+   "rows_in_target": 12
+  },
+  "second_name_across_two_copies": {
+   "audit_rows_reporting_a_break": 0,
+   "audited_absolute_variance": 0.0,
+   "audited_rows_loaded": 12,
+   "copies": 2,
+   "distinct_keys_in_target": 6,
+   "duplicate_key_findings": 6,
+   "duplicated_rows_in_target": 6,
+   "per_copy": [
+    {
+     "files_loaded": 1,
+     "files_skipped": 0,
+     "load_id": 1,
+     "rows_loaded": 6,
+     "variance": 0.0,
+     "verdict": "pass"
+    },
+    {
+     "files_loaded": 1,
+     "files_skipped": 1,
+     "load_id": 2,
+     "rows_loaded": 6,
+     "variance": 0.0,
+     "verdict": "pass"
+    }
+   ],
+   "rows_in_target": 12
+  },
+  "source_rows_in_one_day": 6
+ },
+ "teardown": {
+  "consent_behind_them": 2,
+  "created_by_sql_only": [],
+  "data_bearing": 15,
+  "declared_local_only": [
+   "SOURCES",
+   "WATERMARKS"
+  ],
+  "detail": [
+   {
+    "detail": "snowflake_table.load_audit holds one row per load, with the control totals and the verdict and carries no prevent_destroy",
+    "severity": "evidence"
+   },
+   {
+    "detail": "15 of 43 resources hold data and none carries prevent_destroy",
+    "severity": "data"
+   },
+   {
+    "detail": "BASELINES exists in the sqlite control model and in no warehouse configuration",
+    "severity": "local_only"
+   },
+   {
+    "detail": "QUARANTINE exists in the sqlite control model and in no warehouse configuration",
+    "severity": "local_only"
+   },
+   {
+    "detail": "azurerm_data_factory_integration_runtime_self_hosted.onprem works because somebody authorised it and nothing here records that",
+    "severity": "consent"
+   },
+   {
+    "detail": "azurerm_logic_app_standard.source works because somebody authorised it and nothing here records that",
+    "severity": "consent"
+   }
+  ],
+  "findings": 6,
+  "findings_by_severity": {
+   "consent": 2,
+   "data": 1,
+   "evidence": 1,
+   "local_only": 2
+  },
+  "local_control_only": [
+   "BASELINES",
+   "QUARANTINE"
+  ],
+  "protected_by_a_lifecycle_block": 0,
+  "resources": 43
+ },
+ "unit_drift": {
+  "arms": [
+   {
+    "arm": "pounds_to_kilograms",
+    "control_total": 4952.380463,
+    "control_total_ratio": 0.453592,
+    "factor": 0.453592,
+    "rows": 84,
+    "rows_caught_by_range": 0,
+    "share_caught": 0.0,
+    "type_mismatches": 0
+   },
+   {
+    "arm": "pounds_to_ounces",
+    "control_total": 174690.08,
+    "control_total_ratio": 16.0,
+    "factor": 16.0,
+    "rows": 84,
+    "rows_caught_by_range": 38,
+    "share_caught": 0.4524,
+    "type_mismatches": 0
+   }
+  ],
+  "baseline_control_total": 10918.13,
+  "baseline_out_of_range": 0,
+  "baseline_rows": 84
+ },
+ "usda_catalogue": {
+  "capture_rows": 660,
+  "corrections": 53,
+  "declared_rows": 660,
+  "distinct_ids": 660,
+  "distinct_title_and_period": 660,
+  "distinct_titles": 660,
+  "duplicate_publish_stamps": 0,
+  "endpoints_probed": 3,
+  "periods_carrying_more_than_one_publish": 0,
+  "price_rows_status": 403,
+  "public_endpoints_documented": 5,
+  "rows_new_from_an_empty_watermark": 660,
+  "rows_new_since_the_high_watermark": 0
+ },
+ "watermark_source": {
+  "results": [
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 83,
+    "rows_lost_for_good": 1,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 84,
+    "rows_lost_for_good": 0,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "break",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 83,
+    "rows_lost_for_good": 1,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 84,
+    "rows_lost_for_good": 0,
+    "source_id": "supplier_invoices",
+    "verdicts": [
+     "break",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "distinct_watermark_values": 14,
+    "rows": 84,
+    "rows_at_the_newest_watermark": 6,
+    "source_id": "supplier_invoices"
+   },
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 209,
+    "rows_lost_for_good": 1,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 210,
+    "rows_lost_for_good": 0,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "break",
+     "pass"
+    ],
+    "watermark_from": "extract"
+   },
+   {
+    "reconciliation_gate": false,
+    "rows_ever_landed": 210,
+    "rows_lost_for_good": 0,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "reconciliation_gate": true,
+    "rows_ever_landed": 210,
+    "rows_lost_for_good": 0,
+    "source_id": "pos_sales",
+    "verdicts": [
+     "pass",
+     "pass"
+    ],
+    "watermark_from": "delivered"
+   },
+   {
+    "distinct_watermark_values": 174,
+    "rows": 210,
+    "rows_at_the_newest_watermark": 1,
+    "source_id": "pos_sales"
+   }
+  ],
+  "runs_per_setting": 2
+ }
+}

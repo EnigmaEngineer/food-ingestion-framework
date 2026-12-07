@@ -206,7 +206,17 @@ def the_declared_identity_holds(doc, rows, share_to_break=0.1):
     a large one. One row failing an identity is a bad row and belongs in quarantine. Most
     of them failing is the source having changed, and a route that quarantines the batch
     one row at a time has only refused the load with extra bookkeeping.
+
+    The floor is the part that was missing until the route got a caller. A share only
+    separates those two readings once the batch is big enough that one bad row sits
+    below the threshold, and at ten rows against a tenth it does not. So a single bad row
+    in a batch of ten read as the source having changed, and a reviewer releasing ten
+    rows with one still wrong got the nine good ones refused with it.
+
+    The floor is derived from the share rather than chosen, because a chosen one goes
+    stale the moment somebody moves the share and nothing says they disagree.
     """
+    min_rows_for_share = int(1 / share_to_break) + 1
     findings = []
     for identity in doc.get("identities") or []:
         factors = identity["product"]
@@ -228,9 +238,10 @@ def the_declared_identity_holds(doc, rows, share_to_break=0.1):
         if not graded or not bad:
             continue
         share = len(bad) / graded
+        batch_level = graded >= min_rows_for_share and share >= share_to_break
         findings.append(
             DriftFinding(
-                "identity_break" if share >= share_to_break else "identity_row_break",
+                "identity_break" if batch_level else "identity_row_break",
                 target,
                 "{} of {} rows fail {} equals {} within {}".format(
                     len(bad), graded, " times ".join(factors), target, tolerance

@@ -612,3 +612,501 @@ def test_a_variance_of_exactly_the_tolerance_reconciles_and_one_cent_more_does_n
     )
     assert worse["variance"] == 0.006
     assert worse["verdict"] == "break"
+
+
+# The route, wired on 2026-12-07. Everything above this line graded a COPY and an audit
+# row. These grade what the control table does about what the COPY brought in.
+
+
+@pytest.fixture
+def halves():
+    """Two consecutive windows from one corpus, split on the day.
+
+    The baseline has to come from loads that were accepted and the batch being graded
+    has to arrive after them. A split on the row index would put the same days on both
+    sides and compare a window against itself.
+    """
+    rows = generate.supplier_invoices()
+    days = sorted({r["invoiced_at"][:10] for r in rows})
+    cut = days[len(days) // 2]
+    return (
+        [r for r in rows if r["invoiced_at"][:10] < cut],
+        [r for r in rows if r["invoiced_at"][:10] >= cut],
+    )
+
+
+def _copy(ctl, doc, payload, path, route=True):
+    stage = stage_load.Stage()
+    total = checks.control_total(doc, payload, "extended_cost")
+    stage.put(_staged(path, payload, {"rows": total["rows"], "total": total["total"]}))
+    result = stage_load.copy_into(stage, stage_load.LoadMetadata(), doc["target"]["table"])
+    return stage_load.load_stage_copy(ctl, doc, result, "extended_cost", route=route)
+
+
+def _out_of_range(row, quantity=99999.0):
+    """A row whose quantity is outside its range and whose money still reconciles.
+
+    Moving the quantity alone breaks the declared identity too, so the row carries two
+    findings and the batch can tip into a hold on the share. That is correct behaviour
+    and it made the first draft of these checks assert the wrong verdict. The extended
+    cost moves with the quantity here, so the range is the only thing that fires.
+    """
+    return dict(row, quantity=quantity,
+                extended_cost=round(quantity * row["unit_price"], 2))
+
+
+def _silent_kg(rows):
+    """Quantity divided and price multiplied, so the money still reconciles.
+
+    This is the case the whole project exists for. Every type check passes, the identity
+    holds, the control total agrees, and the column means something different.
+    """
+    factor = 2.2046226218487757
+    return [
+        dict(r, quantity=round(r["quantity"] / factor, 4),
+             unit_price=round(r["unit_price"] * factor, 4))
+        for r in rows
+    ]
+
+
+def test_a_per_row_finding_lands_the_rest_and_leaves_the_bad_rows_in_the_table(doc, halves):
+    """Three bad rows cost three rows and not the load.
+
+    The audit row said rows_quarantined 3 for five days while the quarantine table held
+    nothing and all 84 rows landed. That number is now the number of rows a reviewer can
+    actually go and read.
+    """
+    _, later = halves
+    payload = [dict(r) for r in later]
+    for i in (0, 4, 9):
+        payload[i] = _out_of_range(payload[i])
+
+    ctl = _ctl(doc)
+    out = _copy(ctl, doc, payload, "bad.csv")
+
+    assert out["audit_verdict"] == "partial"
+    assert out["held"] is False
+    assert out["rows_landed"] == len(payload) - 3
+    held_rows = control.quarantined(ctl, doc["source_id"])
+    assert len(held_rows) == 3
+    assert all("out_of_range" in r["reason"] for r in held_rows)
+    # The watermark moves, because 39 rows did land and re-reading the window would
+    # duplicate every one of them.
+    assert control.get_watermark(ctl, doc["source_id"]) is not None
+
+
+def test_a_batch_level_finding_holds_the_load_and_the_watermark(doc, halves):
+    earlier, later = halves
+    ctl = _ctl(doc)
+    first = _copy(ctl, doc, earlier, "one.csv")
+    assert first["audit_verdict"] == "pass"
+    after_first = control.get_watermark(ctl, doc["source_id"])
+
+    second = _copy(ctl, doc, _silent_kg(later), "two.csv")
+    assert second["held"] is True
+    assert second["audit_verdict"] == "hold"
+    assert second["rows_landed"] == 0
+    assert any("baseline_shift" in r for r in second["hold_reasons"])
+    # The whole batch sits in quarantine under the batch's reason rather than a row's.
+    assert len(control.quarantined(ctl, doc["source_id"])) == len(later)
+    assert control.get_watermark(ctl, doc["source_id"]) == after_first
+
+
+def test_the_unrouted_path_lands_every_drifted_row_and_reports_a_pass(doc, halves):
+    """The result the wiring is worth, measured against the behaviour it replaced.
+
+    The old path never wrote a baseline, so the check that catches a silent unit switch
+    had nothing to compare against and could not fire at all. Both loads report pass and
+    42 changed rows land. This is asserted rather than only described, because it is the
+    number the completion write-up leads with.
+    """
+    earlier, later = halves
+    ctl = _ctl(doc)
+    first = _copy(ctl, doc, earlier, "one.csv", route=False)
+    second = _copy(ctl, doc, _silent_kg(later), "two.csv", route=False)
+
+    assert first["audit_verdict"] == "pass"
+    assert second["audit_verdict"] == "pass"
+    assert second["rows_landed"] == len(later)
+    assert control.quarantined(ctl, doc["source_id"]) == []
+    assert control.read_baseline(ctl, doc["source_id"], "unit_price") == {}
+
+
+def test_a_held_load_does_not_move_the_baseline_onto_the_drift(doc, halves):
+    """The specific way a distributional check destroys itself.
+
+    If a held batch writes its medians, the next load agrees with the drift and reports
+    clean. loads_seen is the tell: it counts the loads that contributed, so a second
+    value in that set means the held load got in.
+    """
+    earlier, later = halves
+    ctl = _ctl(doc)
+    _copy(ctl, doc, earlier, "one.csv")
+    before = control.read_baseline(ctl, doc["source_id"], "unit_price")
+    _copy(ctl, doc, _silent_kg(later), "two.csv")
+    after = control.read_baseline(ctl, doc["source_id"], "unit_price")
+
+    assert after == before
+    assert {v["loads"] for v in after.values()} == {1}
+
+
+def test_the_baseline_comes_from_the_rows_that_landed_and_not_the_batch(doc, halves):
+    """A quarantined row is not in the median either.
+
+    One group's rows are pushed far out of range so the route sets them aside. If the
+    baseline were built from the batch, that group's median would carry the rejected
+    value. The group should be absent instead, because nothing of it landed.
+    """
+    earlier, _ = halves
+    group = earlier[0]["item_code"]
+    payload = [
+        _out_of_range(r) if r["item_code"] == group else dict(r)
+        for r in earlier
+    ]
+    ctl = _ctl(doc)
+    out = _copy(ctl, doc, payload, "mixed.csv")
+    assert out["audit_verdict"] == "partial"
+
+    baseline = control.read_baseline(ctl, doc["source_id"], "unit_price")
+    landed_groups = {r["item_code"] for r in out_landed(payload, group)}
+    assert group not in {k[0] for k in baseline}
+    assert {k[0] for k in baseline} <= landed_groups
+
+
+def out_landed(payload, excluded):
+    return [r for r in payload if r["item_code"] != excluded]
+
+
+def test_the_watermark_never_passes_a_row_that_was_set_aside(doc, halves):
+    """The newest row is the bad one, which is the case that costs something.
+
+    Taking the maximum over the batch advances past a row that never landed, so the row
+    is skipped for good and a reviewer releasing it has nothing to replay against.
+    """
+    earlier, _ = halves
+    payload = sorted((dict(r) for r in earlier), key=lambda r: r["invoiced_at"])
+    # The generator gives every row in a day the same stamp, so the bad row is moved to
+    # a stamp of its own. Without that this check passes for the wrong reason.
+    newest = "2026-10-20T06:30:00"
+    payload[-1] = _out_of_range(dict(payload[-1], invoiced_at=newest))
+
+    ctl = _ctl(doc)
+    out = _copy(ctl, doc, payload, "newest-bad.csv")
+    assert out["audit_verdict"] == "partial"
+    assert out["watermark_recorded"] is not None
+    assert out["watermark_recorded"] < newest
+
+
+def test_a_shared_watermark_stamp_advances_past_a_quarantined_row(doc, halves):
+    """The limitation the check above would have hidden, asserted so it stays visible.
+
+    The watermark is taken over the rows that landed, which is correct, and it is only
+    as precise as the column. Every invoice in a day carries one timestamp here, so a
+    sibling row landing at the same stamp carries the watermark past the quarantined row
+    anyway. A released row is then outside the next poll's window and the replay is the
+    only way back in. A strictly increasing key per row is what would fix it and no
+    source in this project has one.
+    """
+    earlier, _ = halves
+    payload = sorted((dict(r) for r in earlier), key=lambda r: r["invoiced_at"])
+    newest = payload[-1]["invoiced_at"]
+    siblings = [r for r in payload if r["invoiced_at"] == newest]
+    assert len(siblings) > 1
+    payload[-1] = _out_of_range(payload[-1])
+
+    ctl = _ctl(doc)
+    out = _copy(ctl, doc, payload, "shared-stamp.csv")
+    assert out["audit_verdict"] == "partial"
+    assert out["watermark_recorded"] == newest
+
+
+def test_a_released_row_goes_back_through_the_route_rather_than_into_the_table(doc, halves):
+    """A release is a decision to re-examine and not a decision to accept.
+
+    The row released here is still out of range, so the replay quarantines it again
+    under the current reason. A function that landed it on the reviewer's say so would
+    have put a row in the target that no check ever accepted.
+    """
+    _, later = halves
+    payload = [dict(r) for r in later]
+    payload[0] = _out_of_range(payload[0])
+
+    ctl = _ctl(doc)
+    _copy(ctl, doc, payload, "bad.csv")
+    held = control.quarantined(ctl, doc["source_id"])
+    assert len(held) == 1
+
+    control.release_quarantined(ctl, [held[0]["quarantine_id"]])
+    replay = stage_load.reland_released(ctl, doc, "extended_cost")
+
+    assert replay["released_rows_offered"] == 1
+    assert replay["rows_landed"] == 0
+    assert replay["verdict"] == "partial"
+    # The decision is now stamped, so the next call has nothing to offer and the row
+    # does not replay on every poll.
+    assert stage_load.reland_released(ctl, doc, "extended_cost") is None
+
+
+def test_a_released_row_that_is_now_fine_lands_on_the_replay(doc, halves):
+    import json
+
+    _, later = halves
+    payload = [dict(r) for r in later]
+    original = dict(payload[0])
+    payload[0] = _out_of_range(payload[0])
+
+    ctl = _ctl(doc)
+    _copy(ctl, doc, payload, "bad.csv")
+    held = control.quarantined(ctl, doc["source_id"])
+    # The reviewer went to the source, found the real quantity, and released the row.
+    # The corrected payload is written back the way a re-extract would deliver it.
+    ctl.execute(
+        "UPDATE quarantine SET payload = ? WHERE quarantine_id = ?",
+        (json.dumps(original, sort_keys=True, default=str), held[0]["quarantine_id"]),
+    )
+    control.release_quarantined(ctl, [held[0]["quarantine_id"]])
+
+    replay = stage_load.reland_released(ctl, doc, "extended_cost")
+    assert replay["rows_landed"] == 1
+    assert replay["verdict"] == "pass"
+
+
+def test_a_release_of_ten_rows_lands_the_nine_that_are_fine(doc, halves):
+    """The defect the derived share floor fixes, and the reason it was found.
+
+    One bad row in ten is a tenth of the batch, so the identity break read as the source
+    having changed and the whole replay was refused. Nine correct releases cost a
+    reviewer nothing to make and bought them nothing.
+    """
+    _, later = halves
+    payload = [dict(r) for r in later]
+    for i in range(10):
+        payload[i] = _out_of_range(payload[i])
+
+    ctl = _ctl(doc)
+    _copy(ctl, doc, payload, "ten-bad.csv")
+    held = control.quarantined(ctl, doc["source_id"])
+    assert len(held) == 10
+
+    # Nine are corrected at source and one is released still wrong, which is the case
+    # a reviewer actually produces.
+    import json
+
+    for entry, source_row in zip(held[1:], payload[1:10]):
+        fixed = dict(source_row)
+        fixed["quantity"] = 12.0
+        fixed["extended_cost"] = round(12.0 * fixed["unit_price"], 2)
+        ctl.execute(
+            "UPDATE quarantine SET payload = ? WHERE quarantine_id = ?",
+            (json.dumps(fixed, sort_keys=True, default=str), entry["quarantine_id"]),
+        )
+    control.release_quarantined(ctl, [e["quarantine_id"] for e in held])
+
+    replay = stage_load.reland_released(ctl, doc, "extended_cost")
+    assert replay["held"] is False
+    assert replay["rows_landed"] == 9
+    assert replay["rows_quarantined"] == 1
+
+
+def test_nothing_released_is_not_an_audit_row_of_zeroes(doc, halves):
+    _, later = halves
+    ctl = _ctl(doc)
+    _copy(ctl, doc, later, "clean.csv")
+    before = len(control.load_audit_rows(ctl, doc["source_id"]))
+    assert stage_load.reland_released(ctl, doc, "extended_cost") is None
+    assert len(control.load_audit_rows(ctl, doc["source_id"])) == before
+
+
+def test_a_cold_start_lands_the_whole_drifted_batch_and_says_so(doc, halves):
+    """The hole, asserted rather than described in a limitations list.
+
+    A distributional check needs loads it already accepted. The first load of a source
+    is both the moment there is no history and the moment a wrong unit is most likely,
+    and the advisory that names the missing baseline does not hold the load.
+    """
+    _, later = halves
+    ctl = _ctl(doc)
+    out = _copy(ctl, doc, _silent_kg(later), "first.csv")
+
+    assert out["held"] is False
+    assert out["audit_verdict"] == "pass"
+    assert out["rows_landed"] == len(later)
+    assert "unbaselined_group" in out["advisories"]
+
+
+def test_a_reconciliation_break_holds_the_batch_rather_than_a_row(doc, halves):
+    """A variance is a property of the batch, so it takes the same route as a unit change.
+
+    The trailer is moved rather than the rows, so no row is individually wrong and the
+    only thing that disagrees is the total.
+    """
+    _, later = halves
+    ctl = _ctl(doc)
+    stage = stage_load.Stage()
+    total = checks.control_total(doc, later, "extended_cost")
+    stage.put(_staged("skew.csv", later, {"rows": total["rows"], "total": total["total"] + 50.0}))
+    result = stage_load.copy_into(stage, stage_load.LoadMetadata(), doc["target"]["table"])
+    out = stage_load.load_stage_copy(ctl, doc, result, "extended_cost")
+
+    assert out["held"] is True
+    assert out["rows_landed"] == 0
+    assert any(r.startswith("reconciliation_") for r in out["hold_reasons"])
+    assert control.get_watermark(ctl, doc["source_id"]) is None
+
+
+# Gaps a mutation pass over this module found on 2026-12-07. Each one below is something
+# nothing graded rather than a mutant that could not be killed.
+
+
+def test_the_drift_finding_counts_are_the_counts_they_claim(doc, halves):
+    """The per kind tally, asserted by value.
+
+    Three mutants in the counter survived: the initial value, the increment and its
+    sign. All three lived because the tally was returned and read by nothing, which is
+    the whole shape of a figure that travels without a check behind it.
+    """
+    earlier, later = halves
+    ctl = _ctl(doc)
+    _copy(ctl, doc, earlier, "one.csv")
+    out = _copy(ctl, doc, _silent_kg(later), "two.csv")
+
+    counts = out["drift_findings_by_kind"]
+    # One finding per group that shifted, and six groups is every item in the corpus.
+    assert counts == {"baseline_shift": 6}
+    assert sum(counts.values()) == 6
+
+
+def test_an_advisory_is_counted_once_per_group_with_no_history(doc, halves):
+    _, later = halves
+    ctl = _ctl(doc)
+    out = _copy(ctl, doc, later, "first.csv")
+    assert out["drift_findings_by_kind"]["unbaselined_group"] == 6
+    assert out["held"] is False
+
+
+def test_a_no_op_reports_zero_landed_and_zero_quarantined(doc, halves):
+    """The no_op branch's own fields, which three mutants showed nothing read.
+
+    A COPY that skipped every file in the stage did the right thing and has nothing to
+    grade. The branch was asserted on its verdict and its watermark and not on the two
+    row counts it also sets, so a constant in either was free.
+    """
+    _, later = halves
+    ctl = _ctl(doc)
+    stage = stage_load.Stage()
+    total = checks.control_total(doc, later, "extended_cost")
+    staged = _staged("once.csv", later, {"rows": total["rows"], "total": total["total"]})
+    stage.put(staged)
+    meta = stage_load.LoadMetadata()
+    table = doc["target"]["table"]
+    stage_load.copy_into(stage, meta, table)
+    again = stage_load.copy_into(stage, meta, table)
+    out = stage_load.load_stage_copy(ctl, doc, again, "extended_cost")
+
+    assert out["audit_verdict"] == "no_op"
+    assert out["rows_landed"] == 0
+    assert out["rows_quarantined"] == 0
+    assert out["held"] is False
+    assert out["hold_reasons"] == []
+    assert out["watermark_recorded"] is None
+    assert out["routed"] is True
+    assert out["findings_by_kind"] == {}
+
+
+def test_the_routed_and_unrouted_paths_report_the_same_fields(doc, halves):
+    """Two mutants in each return dict survived because the fields were never compared.
+
+    The two paths are the comparison this module ends on, and a comparison needs both
+    sides to report the same things. A field present on one and absent on the other is
+    a table with a hole in it.
+    """
+    _, later = halves
+    payload = [dict(r) for r in later]
+    payload[0] = _out_of_range(payload[0])
+
+    routed = _copy(_ctl(doc), doc, payload, "a.csv", route=True)
+    plain = _copy(_ctl(doc), doc, payload, "b.csv", route=False)
+
+    shared = ("load_id", "rows_quarantined", "rows_landed", "findings_by_kind",
+              "audit_verdict", "held", "hold_reasons", "watermark_recorded",
+              "watermark_after", "routed")
+    for field in shared:
+        assert field in routed, field
+        assert field in plain, field
+
+    # The one difference that matters, stated as a number rather than as a sentence.
+    assert plain["rows_landed"] == len(payload)
+    assert routed["rows_landed"] == len(payload) - 1
+    assert plain["rows_quarantined"] == routed["rows_quarantined"] == 1
+
+    # The flags each path sets about itself. Three mutants flipped these and survived,
+    # because the fields were checked for presence and never for value, and a result
+    # that lies about which path produced it makes the comparison above meaningless.
+    assert routed["routed"] is True
+    assert plain["routed"] is False
+    assert plain["held"] is False
+    assert plain["hold_reasons"] == []
+
+
+def test_a_held_batch_lands_nothing_so_there_is_nothing_to_baseline(doc, halves):
+    """What the baseline guarantee actually rests on.
+
+    There was a `not routed.held` condition beside this and a mutation pass could not
+    kill it, because a held batch has no landed rows and the write over an empty list
+    does nothing. The emptiness is the mechanism and the condition was decoration next
+    to it, so the condition is gone and this asserts the property instead.
+    """
+    earlier, later = halves
+    ctl = _ctl(doc)
+    _copy(ctl, doc, earlier, "one.csv")
+    out = _copy(ctl, doc, _silent_kg(later), "two.csv")
+
+    assert out["held"] is True
+    assert out["rows_landed"] == 0
+    assert out["baselines_written"] == {}
+
+
+def test_the_unit_baseline_is_keyed_the_way_the_unit_check_reads_it(doc, halves):
+    """A real defect this module shipped with for about an hour.
+
+    unit_group is optional in a contract. The first version fell back to the level
+    column's baseline_group, which is a different column's grouping, so the unit
+    baseline would be written under keys the check that reads it never asks for and
+    every group would report unbaselined on a contract declaring no unit_group.
+    """
+    from ingest import drift as drift_module
+
+    earlier, _ = halves
+    ctl = _ctl(doc)
+    out = _copy(ctl, doc, earlier, "one.csv")
+    assert out["baselines_written"]["quantity"] > 0
+
+    col = next(c for c in drift_module.unit_bearing_columns(doc) if c["name"] == "quantity")
+    written = control.read_baseline(ctl, doc["source_id"], "quantity")
+    # The keys the check would ask for, built the way the check builds them.
+    expected = set(drift_module.group_units(earlier, col["unit_column"], col["unit_group"]))
+    assert set(written) == expected
+
+    # A contract with no unit_group keys on the empty tuple, which is one group, and the
+    # fallback must not reach for another column's grouping.
+    bare = dict(doc)
+    bare["columns"] = [
+        dict(c, unit_group=None) if isinstance(c, dict) and c.get("unit_column") else c
+        for c in doc["columns"]
+    ]
+    ctl2 = _ctl(doc)
+    stage_load.land_batch(ctl2, bare, earlier, "extended_cost")
+    assert set(control.read_baseline(ctl2, doc["source_id"], "quantity")) == {("",)}
+
+
+def test_the_etag_digest_is_the_width_a_column_would_have_to_hold(rows, declared):
+    """Sixteen characters, pinned because a mutant widening it survived.
+
+    The digest is truncated and any prefix of a sha256 is a valid digest, so nothing
+    about the behaviour changes when the width moves. What changes is the column a real
+    load metadata table would need, and this is the only place that number is written
+    down.
+    """
+    digest = stage_load.etag(rows, declared)
+    assert len(digest) == 16
+    assert all(c in "0123456789abcdef" for c in digest)

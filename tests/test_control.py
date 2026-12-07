@@ -208,7 +208,7 @@ def test_a_control_table_written_before_the_basis_column_is_migrated(tmp_path):
     # Every late column and not only the first one. This check named control_basis
     # alone until a second column arrived the next day, which is the whole reason the
     # migration stopped being a hand written function per column.
-    for name, _ in control.LATE_COLUMNS:
+    for name, _ in control.LATE_COLUMNS["load_audit"]:
         assert name in have
     control.register_source(conn, DOC, "contracts/x.yaml")
     control.record_load(
@@ -225,9 +225,12 @@ def test_opening_a_control_table_twice_does_not_add_the_column_twice(tmp_path):
     path = str(tmp_path / "twice.db")
     control.open_control(path).close()
     conn = control.open_control(path)
-    names = [r["name"] for r in conn.execute("PRAGMA table_info(load_audit)")]
-    for name, _ in control.LATE_COLUMNS:
-        assert names.count(name) == 1
+    # Every table the migration covers, because the second one arrived on 12-07 and a
+    # loop over one table would have kept reporting clean about the other.
+    for table, columns in control.LATE_COLUMNS.items():
+        names = [r["name"] for r in conn.execute("PRAGMA table_info({})".format(table))]
+        for name, _ in columns:
+            assert names.count(name) == 1
     conn.close()
 
 
@@ -248,7 +251,9 @@ def test_the_migration_reports_what_it_added_and_nothing_on_a_second_open(tmp_pa
 
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
-    assert control._add_late_columns(conn) == ["files_skipped"]
+    # Qualified by table. Two tables can want a column of the same name and a bare
+    # list could not tell a caller which one moved.
+    assert control._add_late_columns(conn) == ["load_audit.files_skipped"]
     assert control._add_late_columns(conn) == []
     conn.close()
 

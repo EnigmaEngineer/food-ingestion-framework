@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS quarantine (
     row_index     INTEGER NOT NULL,
     payload       TEXT NOT NULL,
     reason        TEXT NOT NULL,
-    released      INTEGER NOT NULL DEFAULT 0
+    released      INTEGER NOT NULL DEFAULT 0,
+    relanded_load_id INTEGER REFERENCES load_audit(load_id)
 );
 
 CREATE TABLE IF NOT EXISTS baselines (
@@ -91,11 +92,27 @@ CONTROL_BASES = ("queried", "declared", "none")
 # either a correct no_op or a silent failure, and the row count cannot tell those apart.
 # A COPY that skipped every file in the stage did the right thing. A COPY that skipped
 # nothing and loaded nothing did not. Both wrote the same audit row before these two.
-LATE_COLUMNS = (
-    ("control_basis", "TEXT"),
-    ("files_loaded", "INTEGER"),
-    ("files_skipped", "INTEGER"),
-)
+#
+# This was a flat tuple over load_audit until 2026-12-07, when quarantine needed one
+# too. The risk recorded against the hand written version was that a second column
+# would need somebody to remember. A second table is the same risk one level up.
+LATE_COLUMNS = {
+    "load_audit": (
+        ("control_basis", "TEXT"),
+        ("files_loaded", "INTEGER"),
+        ("files_skipped", "INTEGER"),
+    ),
+    # A released row that has landed again must stop being a candidate for relanding,
+    # and released alone cannot say so. Without this a reviewer's decision replays the
+    # same rows on every poll.
+    "quarantine": (("relanded_load_id", "INTEGER"),),
+}
+
+# Verdicts that landed rows, so the watermark may move. A partial landed the rows that
+# graded clean and set the rest aside. Holding the watermark there would re-read the
+# whole window on the next poll and duplicate every row that did land, which turns one
+# supplier typo into a growing duplicate.
+ADVANCING_VERDICTS = ("pass", "partial")
 
 CONNECT_KINDS = ("logic_app", "data_factory", "http_public")
 
@@ -109,7 +126,7 @@ def open_control(path=":memory:"):
 
 
 def _add_late_columns(conn):
-    """Add any load_audit column that shipped after the table did.
+    """Add any column that shipped after the table holding it did.
 
     CREATE TABLE IF NOT EXISTS does nothing to a table that already exists, so a
     control.db left on disk by an earlier run keeps the columns it was created with and
@@ -117,18 +134,22 @@ def _add_late_columns(conn):
     this rather than a reviewer, which is the kind of break that gets diagnosed as the
     code being wrong.
 
-    This was one hand written function for one column yesterday and it was recorded as a
-    risk on the grounds that a second column would need somebody to remember to write a
-    second one. The second column arrived the next morning. So the list below is the
-    mechanism and LATE_COLUMNS is the only place a third one has to be named.
+    This was one hand written function for one column and it was recorded as a risk on
+    the grounds that a second column would need somebody to remember to write a second
+    one. The second column arrived the next morning and the fourth arrived on a second
+    table. LATE_COLUMNS is the only place either has to be named.
+
+    Returns the names added, qualified by table, because two tables can want a column of
+    the same name and a bare list of names could not tell a caller which one moved.
     """
-    have = {row["name"] for row in conn.execute("PRAGMA table_info(load_audit)")}
     added = []
-    for name, kind in LATE_COLUMNS:
-        if name in have:
-            continue
-        conn.execute("ALTER TABLE load_audit ADD COLUMN {} {}".format(name, kind))
-        added.append(name)
+    for table, columns in LATE_COLUMNS.items():
+        have = {row["name"] for row in conn.execute("PRAGMA table_info({})".format(table))}
+        for name, kind in columns:
+            if name in have:
+                continue
+            conn.execute("ALTER TABLE {} ADD COLUMN {} {}".format(table, name, kind))
+            added.append("{}.{}".format(table, name))
     if added:
         conn.commit()
     return added
@@ -211,7 +232,7 @@ def record_load(conn, source_id, counts, control=None, high_watermark=None, file
         ),
     )
     load_id = cur.lastrowid
-    if counts["verdict"] == "pass" and high_watermark is not None:
+    if counts["verdict"] in ADVANCING_VERDICTS and high_watermark is not None:
         conn.execute(
             "UPDATE watermarks SET last_watermark = ?, last_load_id = ?"
             " WHERE source_id = ?",
@@ -301,6 +322,35 @@ def release_quarantined(conn, quarantine_ids):
     conn.executemany(
         "UPDATE quarantine SET released = 1 WHERE quarantine_id = ?",
         [(i,) for i in quarantine_ids],
+    )
+    conn.commit()
+    return len(quarantine_ids)
+
+
+def released_awaiting_reland(conn, source_id):
+    """Rows a reviewer released that have not landed again yet.
+
+    Both conditions are needed and only one of them existed before. released says a
+    person looked at the row and decided the reason no longer holds. relanded_load_id
+    says the pipeline acted on that decision. A query reading only the first replays
+    every released row on every poll, which is a reviewer clearing one batch and getting
+    a duplicate for each later load.
+    """
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM quarantine WHERE source_id = ? AND released = 1"
+            " AND relanded_load_id IS NULL ORDER BY quarantine_id",
+            (source_id,),
+        )
+    ]
+
+
+def mark_relanded(conn, quarantine_ids, load_id):
+    """Stamp the load that landed each released row."""
+    conn.executemany(
+        "UPDATE quarantine SET relanded_load_id = ? WHERE quarantine_id = ?",
+        [(load_id, i) for i in quarantine_ids],
     )
     conn.commit()
     return len(quarantine_ids)
