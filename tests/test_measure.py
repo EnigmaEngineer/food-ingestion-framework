@@ -59,7 +59,7 @@ def test_the_script_writes_nothing_into_measurements_when_given_an_out_path(root
 
 
 def test_every_section_the_manifest_claims_is_present_and_every_section_is_claimed(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     for name in manifest["measured"]:
         assert name in manifest, name
     skip = {"measured_on", "measured"}
@@ -68,14 +68,14 @@ def test_every_section_the_manifest_claims_is_present_and_every_section_is_claim
 
 
 def test_the_drift_shares_are_the_quotient_they_claim_to_be(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     for arm in manifest["unit_drift"]["arms"]:
         assert arm["share_caught"] == round(arm["rows_caught_by_range"] / arm["rows"], 4)
 
 
 def test_the_drift_arms_match_a_grading_this_check_does_itself(root, tmp_path, contracts):
     """Recomputed from the modules, so a change to the script's arithmetic fails here."""
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     doc = contracts["supplier_invoices"]
     rows = generate.supplier_invoices()
     expected = {}
@@ -89,14 +89,14 @@ def test_the_drift_arms_match_a_grading_this_check_does_itself(root, tmp_path, c
 
 
 def test_the_control_total_ratio_is_the_factor_and_not_something_near_it(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     by_arm = {a["arm"]: a for a in manifest["unit_drift"]["arms"]}
     assert by_arm["pounds_to_ounces"]["control_total_ratio"] == 16.0
     assert by_arm["pounds_to_kilograms"]["control_total_ratio"] == round(1.0 / 2.2046226218487757, 6)
 
 
 def test_the_defect_counts_match_a_count_this_check_makes(root, tmp_path, contracts):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     planted = refused = pairs = 0
     for doc in contracts.values():
         for row in defects.grade_defects(doc):
@@ -112,14 +112,14 @@ def test_the_defect_counts_match_a_count_this_check_makes(root, tmp_path, contra
 
 
 def test_the_rule_counts_match_the_rule_table(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     section = manifest["contract_rules"]
     assert section["rules"] == len(contract.RULES)
     assert section["rules_reading_two_collections"] == sum(1 for _, n in contract.RULES if n > 1)
 
 
 def test_the_generator_digests_match_the_generators(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     g = manifest["generators"]
     assert g["pos_sales_sha256"] == generate.digest(generate.pos_sales())
     assert g["supplier_invoice_sha256"] == generate.digest(generate.supplier_invoices())
@@ -127,7 +127,7 @@ def test_the_generator_digests_match_the_generators(root, tmp_path):
 
 
 def test_the_catalogue_counts_come_out_of_the_committed_capture(root, tmp_path, capture):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     rows = usda.parse_catalogue(capture)
     section = manifest["usda_catalogue"]
     assert section["capture_rows"] == len(rows)
@@ -136,19 +136,19 @@ def test_the_catalogue_counts_come_out_of_the_committed_capture(root, tmp_path, 
 
 
 def test_the_manifest_holds_no_wall_time_and_no_filesystem_path(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     flat = json.dumps(manifest)
     for banned in ("elapsed", "seconds", "duration", "/home/", "/tmp/", "C:\\"):
         assert banned not in flat, banned
 
 
 def test_the_committed_manifest_agrees_with_a_fresh_run(root, tmp_path, manifest):
-    fresh, _ = run_measure(root, tmp_path / "m.json")
+    fresh = _manifest(root, tmp_path)
     assert fresh == manifest
 
 
 def test_the_report_it_prints_carries_the_numbers_it_wrote(root, tmp_path):
-    manifest, out = run_measure(root, tmp_path / "m.json")
+    manifest, out = _run_once(root, tmp_path)
     assert str(manifest["usda_catalogue"]["capture_rows"]) in out
     assert str(manifest["planted_defects"]["refused"]) in out
 
@@ -203,7 +203,7 @@ def test_the_load_arms_are_recomputed_rather_than_read(root, tmp_path):
     """
     from ingest import control, loader, source_db, transport
 
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     doc = contract.load(root / "contracts" / "supplier_invoices.yaml")
     rows = generate.supplier_invoices()
     pair = transport.closest_pair(rows, "quantity")
@@ -227,7 +227,7 @@ def test_the_load_arms_are_recomputed_rather_than_read(root, tmp_path):
 
 
 def test_a_substitution_is_the_only_arm_the_row_count_cannot_see(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     arms = {a["arm"]: a for a in manifest["incremental_load"]["arms"]}
     assert arms["lost_one_row"]["row_count_variance"] == -1
     assert arms["duplicated_one_row"]["row_count_variance"] == 1
@@ -240,7 +240,7 @@ def test_a_substitution_is_the_only_arm_the_row_count_cannot_see(root, tmp_path)
 
 
 def test_the_watermark_table_covers_every_setting(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     rows = [r for r in manifest["watermark_source"]["results"] if "watermark_from" in r]
     assert len(rows) == 8
     keyed = {(r["source_id"], r["watermark_from"], r["reconciliation_gate"]): r for r in rows}
@@ -252,7 +252,7 @@ def test_the_watermark_table_covers_every_setting(root, tmp_path):
 
 
 def test_the_stamp_cardinality_is_what_explains_the_table(root, tmp_path):
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     shape = {
         r["source_id"]: r
         for r in manifest["watermark_source"]["results"]
@@ -269,7 +269,7 @@ def test_the_stamp_cardinality_is_what_explains_the_table(root, tmp_path):
 def test_the_azure_section_grades_every_rule(root, tmp_path):
     from ingest import infra_rules
 
-    manifest, _ = run_measure(root, tmp_path / "m.json")
+    manifest = _manifest(root, tmp_path)
     az = manifest["azure_configuration"]
     assert az["rules"] == len(infra_rules.RULES)
     assert az["findings_on_the_committed_configuration"] == 0
@@ -414,17 +414,26 @@ def test_an_explicit_output_path_can_be_written_twice(root, tmp_path):
     assert json.loads(out.read_text(encoding="utf-8"))["n"] == 2
 
 
-# The cost and dbt sections. run_measure shells out, so the manifest is built once and
-# shared rather than six times. A shell with a time limit is the reason, which is a
-# constraint on how these checks are written rather than a thing they measure.
+# run_measure shells out, so the run is done once and shared rather than twenty times.
+# A shell with a time limit is the reason, which is a constraint on how these checks are
+# written rather than a thing they measure.
+#
+# This covered the cost and dbt sections only until 2026-12-07. The band calibration
+# tripled what one invocation costs, twenty of these tests each paid it, and the suite
+# went from 26 seconds to 93. That matters beyond patience: the mutation harness sizes
+# its slices against the suite's own run time, and at a 93 second control not one mutant
+# fits in a call.
 _CACHED = {}
 
 
+def _run_once(root, tmp_path):
+    if "run" not in _CACHED:
+        _CACHED["run"] = run_measure(root, tmp_path / "shared-measure.json")
+    return _CACHED["run"]
+
+
 def _manifest(root, tmp_path):
-    if "m" not in _CACHED:
-        out = tmp_path / "shared-measure.json"
-        _CACHED["m"] = run_measure(root, out)[0]
-    return _CACHED["m"]
+    return _run_once(root, tmp_path)[0]
 
 
 def test_the_cost_arms_recompute_rather_than_read(root, tmp_path):

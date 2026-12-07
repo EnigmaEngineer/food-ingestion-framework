@@ -146,3 +146,50 @@ def test_a_row_with_no_publish_stamp_is_never_new_against_an_empty_feed():
     assert usda.new_since(rows, 0) == []
     assert usda.watermark_of(rows) is None
     assert len(usda.new_since(rows, None)) == 2
+
+
+def test_the_capture_is_not_replaced_without_a_flag(tmp_path):
+    """The guard the capture went eleven days without.
+
+    scripts/measure.py has refused to overwrite a dated manifest since 2026-11-26. The
+    capture had no such guard and it is the stronger case, because a manifest holds
+    counts that re-derive from committed inputs and the capture is the committed input.
+    Every catalogue figure in the README reads it and the service publishes
+    continuously, so a second probe on any day moved those figures with nothing decided.
+    """
+    from tests.scripts_shim import probe
+
+    absent = tmp_path / "nothing.json"
+    assert probe.capture_refusal(absent, False) is None
+
+    present = tmp_path / "usda-published-7.json"
+    present.write_text("{}", encoding="utf-8")
+    refusal = probe.capture_refusal(present, False)
+    assert refusal is not None
+    assert "--replace-capture" in refusal
+    assert "--windows-only" in refusal
+
+
+def test_a_replacement_still_refuses_an_untracked_or_dirty_capture(tmp_path, monkeypatch):
+    """The flag says the figures may move. It does not say the old answer is disposable.
+
+    An untracked capture is the only copy of a reading nobody can take again. The dated
+    figure manifest is guarded for the same reason and the case is stronger here, because
+    a capture cannot be recomputed at all. A dirty one means somebody is partway through
+    something.
+    """
+    from tests.scripts_shim import probe
+
+    present = tmp_path / "usda-published-7.json"
+    present.write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(probe, "_git_status", lambda path: "?? x\n")
+    untracked = probe.capture_refusal(present, True)
+    assert untracked is not None and "untracked" in untracked
+
+    monkeypatch.setattr(probe, "_git_status", lambda path: " M x\n")
+    dirty = probe.capture_refusal(present, True)
+    assert dirty is not None and "uncommitted" in dirty
+
+    monkeypatch.setattr(probe, "_git_status", lambda path: "")
+    assert probe.capture_refusal(present, True) is None

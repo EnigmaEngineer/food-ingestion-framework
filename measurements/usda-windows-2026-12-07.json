@@ -1,0 +1,53 @@
+{
+ "capture_replaced": false,
+ "measured_on": "2026-12-07",
+ "price_rows": {
+  "key_present": false,
+  "status": 403,
+  "url": "https://marsapi.ams.usda.gov/services/v1.2/reports"
+ },
+ "reproducible": false,
+ "why_not_reproducible": "the service publishes new reports every day, so these counts are a property of the date they were taken",
+ "windows": [
+  {
+   "corrections": 14,
+   "declared": 104,
+   "distinct_ids": 104,
+   "distinct_titles": 104,
+   "reports": 104,
+   "window": "current_date"
+  },
+  {
+   "corrections": 15,
+   "declared": 110,
+   "distinct_ids": 110,
+   "distinct_titles": 110,
+   "reports": 110,
+   "window": 1
+  },
+  {
+   "corrections": 16,
+   "declared": 122,
+   "distinct_ids": 122,
+   "distinct_titles": 122,
+   "reports": 122,
+   "window": 2
+  },
+  {
+   "corrections": 54,
+   "declared": 832,
+   "distinct_ids": 832,
+   "distinct_titles": 832,
+   "reports": 832,
+   "window": 7
+  },
+  {
+   "corrections": 59,
+   "declared": 962,
+   "distinct_ids": 962,
+   "distinct_titles": 962,
+   "reports": 962,
+   "window": 30
+  }
+ ]
+}

@@ -16,6 +16,7 @@ fields.
 
 import argparse
 import json
+import subprocess
 import sys
 import urllib.error
 from pathlib import Path
@@ -64,6 +65,57 @@ def probe_price_rows(opener=None):
     return {"url": url, "status": 200, "key_present": config.have_market_api_key()}
 
 
+def _git_status(path):
+    try:
+        return subprocess.run(
+            ["git", "status", "--porcelain", "--", str(path)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+    except OSError:
+        return ""
+
+
+def capture_refusal(cap, replace):
+    """Why this run may not write the capture, or None when it may.
+
+    Three conditions and they are three different mistakes.
+
+    No flag is the ordinary case. A probe run to read the windows should not silently
+    replace the evidence, and before this guard existed that is exactly what it did.
+
+    Untracked means the file on disk is the only copy of a previous probe's answer, and
+    overwriting it loses a reading nobody can take again. The dated figure manifest is
+    guarded for the same reason, and the case is stronger here because the capture cannot
+    be recomputed at all.
+
+    Dirty means somebody is partway through something with this file. Replacing it
+    merges two intentions into one diff.
+    """
+    if not cap.exists():
+        return None
+    if not replace:
+        return (
+            "{} exists and every catalogue figure in the README reads it. Pass"
+            " --replace-capture to move those figures, or --windows-only to take a"
+            " reading without touching it.".format(cap.name)
+        )
+    status = _git_status(cap)
+    if status.startswith("??"):
+        return (
+            "{} is untracked, so it is the only copy of an earlier probe's answer and"
+            " that answer cannot be taken again. Commit it first.".format(cap.name)
+        )
+    if status.strip():
+        return (
+            "{} has uncommitted changes, so replacing it would put two intentions in"
+            " one diff. Commit or discard them first.".format(cap.name)
+        )
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--capture-window", type=int, default=7)
@@ -79,6 +131,16 @@ def main(argv=None):
     # the capture where it is.
     ap.add_argument("--windows-only", action="store_true",
                     help="write a dated window manifest and leave the capture alone")
+    # The capture is evidence and replacing it is a decision, so it takes a flag.
+    # scripts/measure.py has refused to overwrite a dated manifest since 2026-11-26 and
+    # the capture went without the same guard for eleven days. The capture is the stronger
+    # case of the two: the manifest holds counts that re-derive from committed inputs, and
+    # the capture IS the committed input. Every catalogue figure in the README reads it,
+    # the service publishes continuously, and a second probe on any day would move those
+    # figures with nothing having been decided.
+    ap.add_argument("--replace-capture", action="store_true",
+                    help="overwrite the committed capture, which moves every figure"
+                         " derived from it")
     args = ap.parse_args(argv)
 
     windows = probe_windows()
@@ -150,11 +212,29 @@ def main(argv=None):
 
     if args.no_write:
         return 0
+
     cap = ROOT / "fixtures" / "usda-published-{}.json".format(args.capture_window)
+    complaint = capture_refusal(cap, args.replace_capture)
+    if complaint is not None:
+        print(complaint, file=sys.stderr)
+        return 1
+
+    # A dated copy beside the replacement, which is the answer the figure manifest
+    # already uses. The undated name stays the one every check reads, so a refresh leaves
+    # the previous evidence on disk rather than replacing the only copy of it.
+    dated = ROOT / "fixtures" / "usda-published-{}-{}.json".format(
+        args.capture_window, captured_on
+    )
+    written = []
+    if cap.exists() and not dated.exists():
+        dated.write_text(cap.read_text(encoding="utf-8"), encoding="utf-8")
+        written.append(dated.name)
     cap.write_text(json.dumps(payload, indent=1, sort_keys=True), encoding="utf-8")
+    written.append(cap.name)
     man = ROOT / "measurements" / "usda-probe.json"
     man.write_text(json.dumps(manifest, indent=1, sort_keys=True), encoding="utf-8")
-    print("wrote {} and {}".format(cap.name, man.name))
+    written.append(man.name)
+    print("wrote {}".format(" and ".join(written)))
     return 0
 
 
