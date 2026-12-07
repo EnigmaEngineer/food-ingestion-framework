@@ -18,10 +18,16 @@ Market reports are real. They come from the public half of the USDA Market News 
 and `fixtures/usda-published-7.json` is a committed capture of 660 reports taken on
 2026-11-26.
 
-No cloud resource has been created. The Azure configuration is written and graded and it
-has never been applied, because the subscription it would deploy into has no trust set up
-for this repository. The Snowflake half is not written. Nothing here is a claim that
-either one runs.
+No cloud resource has been created. The Azure configuration and the Snowflake
+configuration are both written and both graded, and neither has ever been applied, because
+the subscription and the account they would deploy into have no trust set up for this
+repository. The Power BI report is a semantic model and a report definition on disk and no
+service has opened either. Nothing here is a claim that any of them runs.
+
+That paragraph said the Snowflake half was not written until 2026-12-07. It was committed on
+2026-12-02 and the sentence stayed wrong for three days after that. Every number in this
+document is gated against a measurement and no gate reads a claim, which is the one kind of
+error this repository had no defence against.
 
 ## Architecture as it stands
 
@@ -679,6 +685,80 @@ sit in quarantine under one reason naming the batch.
 A finding kind the policy has never heard of holds the batch. The other default is to land
 rows nothing graded, and that is how a check added next week ships and grades nothing.
 
+### The route had no caller for a day, and what that cost
+
+The checks above and the module that routes them both shipped on 2026-12-06 and nothing in
+the load path imported either. The quarantine and baseline tables were reachable from the
+measurement and from the checks and from nothing else. `ingest/stage_load.py` graded a
+batch, wrote an audit row saying break, and landed every row anyway.
+
+`load_stage_copy` keeps that behaviour behind `route=False`, because the comparison is the
+result worth publishing. Two loads of one corpus, the first half then the second half with
+the quantity divided by 2.2046 and the price multiplied by it so the money still
+reconciles:
+
+| | audit says | rows landed | in quarantine | watermark |
+| --- | --- | --- | --- | --- |
+| the old path, both loads | pass then pass | 42 then 42 | 0 | advanced past both |
+| the wired route, both loads | pass then hold | 42 then 0 | 42 | held at the first load |
+
+The old path reports a clean load on a batch whose unit changed. Not because the check was
+wrong but because nothing ever wrote a baseline, so the check that catches a silent unit
+switch had nothing to compare against and could not fire at all. A check with no caller is
+not a weak check. It is not a check.
+
+Three decisions make up `land_batch` and each one is a way the obvious version is wrong.
+
+**The watermark comes from the rows that landed and never from the batch.** Taking the
+maximum over every row advances past a row that was set aside, so a quarantined newest row
+is skipped for good and a reviewer releasing it has nothing to replay against. The cost of
+the correct version is that a batch whose newest row is bad re-reads a window it has
+already partly loaded, and the duplicate key check catches that on the next poll.
+
+**The baseline comes from the landed rows too.** A row the route refused did not land, so
+letting its value into the trailing median moves the baseline toward the thing the check
+just rejected. A held batch writes no baseline at all. Without that guard the next load
+agrees with the drift and reports clean, which is the specific way this kind of check
+destroys itself.
+
+**A release is a decision to re-examine and not a decision to accept.** `release_quarantined`
+marked a reviewer's decision and landed nothing, so the only way out of quarantine was an
+insert nobody wrote. `reland_released` replays those rows through the same route that
+refused them, so a reviewer who releases a row that is still wrong gets it quarantined
+again under the current reason.
+
+Wiring it found a defect in the identity check. The share that separates a bad row from a
+changed source was 0.1 with no floor under it, and a share only means anything once the
+batch is big enough that one bad row sits below the threshold. At ten rows it is not. So a
+reviewer releasing ten rows with one still wrong had all nine good ones refused with it.
+The floor is now derived from the share rather than chosen, which is eleven rows at a
+tenth, and moving the share moves the floor.
+
+## The band on the price, re-derived
+
+The band is 0.7 to 1.4 and it sits on the unit price rather than on the quantity that
+actually moves. For one day the measurement behind that choice existed only as five numbers
+in this document and in the contract's own comments.
+
+```
+band calibration 60 seeds, 7 day halves, band 0.7 to 1.4 on unit_price
+  column           comparisons      min      p05   median      p95      max  outside
+  quantity                360   0.1957   0.4933   1.0033   2.1693   5.0299      163
+  unit_price              360   0.8606   0.9101   1.0004   1.1049   1.1855        0
+  unit confusion factors 0.4536 and 2.2046, band available for unit_price, unavailable for quantity
+```
+
+The last column is the one that settles it. A band of 0.7 to 1.4 on the quantity would fire
+on 163 of 360 clean comparisons, and it would still fail to exclude either factor a weight
+confusion produces. On the price it fires on none of the 360 and excludes both with margin.
+
+Reproducing those five figures took four attempts. The numbers were right and two choices
+behind them were in nothing but a shell history: the seeds start at 23, which is the
+generator's own default rather than zero, and the percentile index is the share times the
+count rather than times the count less one. Starting at zero gives a minimum of 0.8652
+against the published 0.8606. The other convention gives a p05 of 0.9086 against 0.9101.
+Both are now named in `scripts/measure.py` and both are asserted.
+
 ## What onboarding a source actually cost
 
 The headline claim of this framework is that adding a source is configuration. Three
@@ -725,6 +805,115 @@ on this machine, which is the Linux VM on the build host running Python 3.10.12.
 is in the script's stdout and not in the manifest. A millisecond does not re-derive on
 another machine and a committed figure has to.
 
+## The report, which is the only tool here with no validator
+
+Three pages of Power BI, as a semantic model in TMDL and a report definition in JSON. No
+service has opened either, which is the position every other tool in this repository is in.
+What makes the report different is what happens when it is wrong.
+
+```
+report model 4 tables 14 measures 2 relationships, 3 pages 10 visuals 21 field bindings
+report rules 9 with 13 defects planted, 13 refused, 13 naming the reason, 0 findings on the real report
+  warehouse tables the model may import 5, figures mapped from the python half 6
+```
+
+Terraform has `validate` and dbt has `parse`. Both turned out weaker than they look and at
+least they refuse something. A Power BI visual bound to a field the model does not define
+renders a blank card in the same font as a real one, so a page can lose a number and look
+finished. A measure that answers a question about a share by averaging a per row ratio is
+not an error in any sense the tool has: it returns a real number in a plausible range and
+the card renders it with a percent sign.
+
+That second one is the rule worth having and it is the reason the module exists.
+`price_gap_share` is a per row ratio in the variance mart. `AVERAGE` over it weights a
+sixty cent bag of flour the same as a four hundred dollar beef line, and the answer is not
+a share of anything. The measure is two sums divided instead.
+
+Two of the nine rules reconcile against something outside the report. Every table has to be
+a mart dbt builds or a table the warehouse configuration creates, and every column has to
+be one its mart actually selects. The first run of that rule caught a real defect: the
+model's share measure divided by `purchase_cost`, and `fct_food_cost_variance` computed that
+column in a common table expression and never put it in the select list.
+
+The allowlist of warehouse tables is read from the Terraform and the DDL rather than
+written down. The hand written version named `quarantine`, which the route writes to in the
+local control model and which no resource and no DDL file creates in the warehouse, so the
+allowlist permitted a model importing a table that is not there. A regular expression over
+every `name` attribute was the second attempt and it returned forty seven names, because
+every column inside a table resource carries one too.
+
+The variance measures are checked against `ingest/cost.py` rather than against a list.
+`cost.totals` is the authority and the mapping from its keys to measure names is read at
+run time, so a money figure added to the Python half with no measure behind it is a finding
+rather than something that quietly stops being checked.
+
+## What each connector costs to run
+
+Onboarding a source is configuration. Running it is not, and that is the honest limit on
+the headline.
+
+```
+connector cost 3 workflows of which 3 bill per item, rates verified false
+  workflow                   trigger                   idle  runs/mo   fixed  per item   at 1   at 10   at 50
+  mailbox_supplier_invoices  ApiConnectionNotification  false     none       5         1   none    none    none
+  oauth_vendor_orders        Recurrence                 true   121.67       7         5   1582    7057   31390
+  sftp_pos_sales             Recurrence                 true    182.5       3         4   1460    8030   37230
+  oauth_vendor_orders against sftp_pos_sales, cheaper at one item sftp_pos_sales, equal at 2, order reverses at 3
+```
+
+A consumption workflow bills per action execution and an action inside a loop executes once
+per item. All three of these have a loop, so not one of them has a cost that is a property
+of its configuration. A cost per source stated as a single number hides that entirely.
+
+The SFTP source is the cheaper of the two scheduled ones at a single file in the drop
+folder. They cost exactly the same at two files. From three on, the SFTP source is the more
+expensive, and it keeps getting worse because its loop body carries three connector calls
+against the OAuth loop's zero. The item counts on the two sides are not the same unit
+either. One iterates files in a folder and the other pages an API cursor, and the figures
+print beside each other because the comparison is useful and not because anybody
+established an equivalence.
+
+The mailbox source has no runs per month at all. Its trigger is a webhook, so an idle day
+costs nothing, and nothing in this repository knows how many invoices arrive by email. The
+two scheduled sources pay 182 and 121 trigger executions a month before a single row has
+arrived, because a polling trigger bills on a fire that finds nothing.
+
+**The executions re-derive and the dollars do not.** Every count above comes out of the
+workflow definitions. The price per execution is an Azure published list price, there is no
+subscription here to measure one against, and `rates_verified` is false in the manifest and
+stays false until a run reads the pricing page. A currency figure derived from these carries
+that flag with it rather than a comment, so a caller cannot print the number without
+reading past the caveat.
+
+## Teardown, which is mostly about what stays
+
+```
+teardown 43 resources of which 15 hold data, 0 protected by a lifecycle block, 2 rest on somebody's consent
+  created by sql only nothing, local control model only BASELINES, QUARANTINE, deliberately local SOURCES, WATERMARKS
+```
+
+There is no subscription to destroy from here, so this is read rather than run. The useful
+half of a teardown turns out to be the part that does not go.
+
+Fifteen resources hold data or the record of it and none carries `prevent_destroy`. That is
+deliberate rather than an oversight: a portfolio repository should come down in one command.
+The thing worth knowing is that the command takes `LOAD_AUDIT` with it, and a landing table
+costs a reload while the audit costs the answer to what was loaded and whether it
+reconciled. Those are different losses and a count of data bearing resources treats them
+alike, so the audit gets a finding of its own.
+
+Two resources work because a person clicked through a consent screen. Destroy removes the
+object and nothing anywhere records that the authorisation existed, so the next apply
+produces a workflow that looks deployed and fails at its first call.
+
+`BASELINES` and `QUARANTINE` exist in the sqlite control model and in no warehouse
+configuration. The route writes to both. So everything in the routing section above is the
+behaviour of the local model, and a deployed copy of this framework would have the checks
+and nowhere to put what they set aside. `SOURCES` and `WATERMARKS` are also local and that
+is a decision rather than a gap, which `infra/snowflake/control.sql` states in a line the
+teardown module reads, so a table added to the control model with no entry there shows up
+as the gap it is.
+
 ## The dates this document publishes
 
 Three files hold the date the USDA capture was taken. The capture states it in
@@ -745,13 +934,13 @@ against each other cannot see.
 
 ## Checks
 
-625 checks, none skipped.
+700 checks, none skipped.
 
 ```
 python3 -m pytest -q
 ```
 
-The counts and digests above were derived on 2026-12-06 by `scripts/measure.py`. The
+The counts and digests above were derived on 2026-12-07 by `scripts/measure.py`. The
 window table is the probe manifest and it carries the date the capture was taken, which
 the capture file states itself.
 
@@ -796,13 +985,22 @@ than republishing a number.
   for reasons a seeded uniform draw does not have, so the zero false positives over 360
   comparisons is a property of the corpus. A year of real invoices is the thing that would
   settle it.
-- The quarantine table holds rows and nothing replays them. `release_quarantined` marks a
-  reviewer's decision and does not land anything, which is deliberate, and the consequence
-  is that there is no path from a released row into the target table.
-- Nothing in `ingest/stage_load.py` calls the route yet. The quarantine and baseline tables
-  exist, the policy is graded, and the loader still audits a break the way it has since
-  2026-12-02. Wiring the two together is the next job on it. Until that happens the route
-  is reachable only from the measurement and the tests.
+- The quarantine and the baselines exist in the sqlite control model and in no warehouse
+  configuration. The route writes to both. So the routing section above describes the
+  behaviour of the local model, and a deployed copy of this framework would have the checks
+  and nowhere to put what they set aside. This is the largest gap between what this
+  document describes and what the Terraform would build.
+- A released row that lands again is landed by `reland_released` and nothing schedules it.
+  There is a path out of quarantine now and a person or a cron has to take it, and nothing
+  in this repository is that person.
+- The watermark is only as precise as the column. Every invoice in a day carries one
+  timestamp here, so a sibling row landing at the same stamp carries the watermark past a
+  quarantined row anyway, and the replay is then the only way that row gets back in. A
+  strictly increasing key per row would fix it and no source in this project has one.
+- `route=False` is still reachable on `load_stage_copy` and it lands every row whatever the
+  checks found. It is kept because the comparison in the routing section needs both arms
+  computed the same way, and a caller that passes it gets the unrouted behaviour with no
+  warning.
 - The invoice quantity control total adds pounds of flour to counts of eggs. The column
   permits both units because the distributor sells both ways, and the total has summed them
   since the first audited load because nothing read the unit the row carries. `cross_family`
@@ -873,6 +1071,22 @@ than republishing a number.
   trailer rows need a second COPY over the same files with a different file format, and
   writing that against a stage no run can list would be guessing at each supplier's trailer
   layout. The TODO in the file says so.
+- The cost counting treats a loop inside a loop as a single loop. No workflow here has one,
+  so the figures are right today, and the honest coefficient for a nested loop is a product
+  where this computes a sum. A drop folder of ten files each holding ten pages would be
+  counted at twenty executions rather than a hundred.
+- Every currency figure in the cost section rests on an Azure published list price that no
+  run here has verified. `rates_verified` is false in the manifest. The execution counts
+  re-derive from the workflow definitions and the dollars are a multiplication a reader can
+  redo with a rate they trust more.
+- The share rule on the report reads a measure's name. A measure called `Price Gap Share` is
+  required to divide two sums and a measure answering the same question under another name
+  is missed. The alternative is a declared list of which measures are shares, which is a
+  second place to forget.
+- The Power BI model and report are files in a real format that no Power BI service has
+  opened. The rules grade them against this repository's reading of the product, and a model
+  satisfying all nine would still be refused by the service for something none of them knows
+  about.
 - `preview_features_enabled` is a hand kept list of two feature names in
   `ingest/snowflake_rules.py`. Deriving it needs the provider downloaded and the suite runs
   where terraform is absent, so a check compares the list against the resources the
@@ -893,3 +1107,26 @@ less time than deciding the first version was wrong.
 The audit table stores totals and not keys. So the question "which row went missing" has no
 answer after a load closes its window, only "how many". Carrying a key digest per load
 would answer it and cost a column.
+
+The checks and the route should have been built one at a time with the wiring attached. All
+three drift checks and the routing module landed in one sitting on 2026-12-06 with nothing
+calling them. The next day found three defects in that work. A baseline nothing ever wrote,
+an identity share with no floor under it, and a release that could not land anything. Each
+one is about an hour's fix and none of them is visible until something calls the code. A
+mutation score over an unwired module measures how well the tests exercise it rather than
+whether it runs.
+
+Every number in this document is gated against a measurement and no gate reads a claim. The
+second paragraph said the Snowflake configuration was not written for three days after it
+was committed. A sentence is harder to grade than a number and that is not an argument for
+leaving it ungraded, because the sentence is the part a reader believes first.
+
+The quarantine should have gone into the warehouse configuration the day it went into the
+control model. Two tables in the Terraform and two in the DDL is an hour's work, and
+skipping it means the most interesting thing this framework does is the one thing a
+deployed copy of it could not do.
+
+The Power BI report should have come much earlier. It is the only artifact a person
+outside the team ever opens and it has the weakest grading of anything here, and finding
+that out at the end meant the rules and the model they grade were written by the same hand
+on the same afternoon.

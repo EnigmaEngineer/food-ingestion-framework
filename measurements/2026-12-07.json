@@ -139,18 +139,23 @@
     "max": 5.0299,
     "median": 1.0033,
     "min": 0.1957,
-    "p05": 0.474,
-    "p95": 2.175
+    "p05": 0.4933,
+    "p95": 2.1693
    },
    "unit_price": {
     "comparisons": 360,
     "max": 1.1855,
-    "median": 0.9979,
-    "min": 0.8652,
-    "p05": 0.9137,
-    "p95": 1.0932
+    "median": 1.0004,
+    "min": 0.8606,
+    "p05": 0.9101,
+    "p95": 1.1049
    }
   },
+  "percentile_labels": [
+   "p05",
+   "p95"
+  ],
+  "seed_base": 23,
   "seeds": 60,
   "unit_confusion_factors": {
    "kg_read_as_lb": 2.2046,
@@ -409,7 +414,7 @@
  "connector_cost": {
   "crossovers": [
    {
-    "cheaper_at_one_item": "mailbox_supplier_invoices",
+    "cheaper_at_one_item": null,
     "items_where_the_order_reverses": null,
     "items_where_they_are_equal": [],
     "left": "mailbox_supplier_invoices",
@@ -420,7 +425,7 @@
     ]
    },
    {
-    "cheaper_at_one_item": "mailbox_supplier_invoices",
+    "cheaper_at_one_item": null,
     "items_where_the_order_reverses": null,
     "items_where_they_are_equal": [],
     "left": "mailbox_supplier_invoices",
@@ -459,6 +464,11 @@
      "10": null,
      "50": null
     },
+    "executions_per_month_total_at": {
+     "1": null,
+     "10": null,
+     "50": null
+    },
     "fixed_per_run": {
      "built_in_action": 5,
      "standard_connector": 0
@@ -476,20 +486,25 @@
     "bills_when_idle": true,
     "executions_per_month_at": {
      "1": {
-      "built_in_action": 1460.0,
-      "standard_connector": 0.0,
-      "trigger": 121.67
+      "built_in_action": 1460,
+      "standard_connector": 0,
+      "trigger": 122
      },
      "10": {
-      "built_in_action": 6935.0,
-      "standard_connector": 0.0,
-      "trigger": 121.67
+      "built_in_action": 6935,
+      "standard_connector": 0,
+      "trigger": 122
      },
      "50": {
-      "built_in_action": 31268.33,
-      "standard_connector": 0.0,
-      "trigger": 121.67
+      "built_in_action": 31268,
+      "standard_connector": 0,
+      "trigger": 122
      }
+    },
+    "executions_per_month_total_at": {
+     "1": 1582,
+     "10": 7057,
+     "50": 31390
     },
     "fixed_per_run": {
      "built_in_action": 7,
@@ -508,20 +523,25 @@
     "bills_when_idle": true,
     "executions_per_month_at": {
      "1": {
-      "built_in_action": 547.5,
-      "standard_connector": 730.0,
-      "trigger": 182.5
+      "built_in_action": 548,
+      "standard_connector": 730,
+      "trigger": 182
      },
      "10": {
-      "built_in_action": 2190.0,
-      "standard_connector": 5657.5,
-      "trigger": 182.5
+      "built_in_action": 2190,
+      "standard_connector": 5658,
+      "trigger": 182
      },
      "50": {
-      "built_in_action": 9490.0,
-      "standard_connector": 27557.5,
-      "trigger": 182.5
+      "built_in_action": 9490,
+      "standard_connector": 27558,
+      "trigger": 182
      }
+    },
+    "executions_per_month_total_at": {
+     "1": 1460,
+     "10": 8030,
+     "50": 37230
     },
     "fixed_per_run": {
      "built_in_action": 2,

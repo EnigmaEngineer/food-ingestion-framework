@@ -47,8 +47,12 @@ from ingest import (  # noqa: E402
     infra_rules,
     loader,
     payloads,
+    connector_cost,
+    report_defects,
+    report_rules,
     snowflake_defects,
     snowflake_rules,
+    teardown,
     source_db,
     stage_load,
     units,
@@ -56,7 +60,7 @@ from ingest import (  # noqa: E402
     usda,
 )
 
-MEASURED_ON = "2026-12-06"
+MEASURED_ON = "2026-12-07"
 
 CONTRACT_DIR = ROOT / "contracts"
 CAPTURE = ROOT / "fixtures" / "usda-published-7.json"
@@ -66,7 +70,26 @@ SNOWFLAKE_SQL = INFRA_DIR / "snowflake"
 PROBE = ROOT / "measurements" / "usda-probe.json"
 PRICE_CAPTURE = ROOT / "fixtures" / "bls-average-prices.json"
 DBT_DIR = ROOT / "dbt"
+REPORT_DIR = ROOT / "report"
+WORKFLOW_DIR = INFRA_DIR / "workflows"
 README = ROOT / "README.md"
+
+# The seeds behind the band calibration, and recovering them is why this constant
+# exists. On 2026-12-06 the band was chosen from sixty seeds and five figures went into
+# the README prose and the contract comments. The code was never committed, so the only
+# record of the method was its output.
+#
+# Reproducing those five took four attempts. Sixty seeds starting at zero gives the
+# published max and a different min. The base is 23, which is the generator's own
+# default seed, so the calibration ran from there rather than from zero. The other
+# uncommitted choice was the percentile convention: the index is the share times the
+# count and not times the count less one, which moves p05 from 0.9086 to 0.9101.
+#
+# Both are now named. The figures were right and that is not the point. A number nobody
+# can re-derive is a number nobody can check, and the two choices that decided these
+# were in nothing but somebody's shell history.
+BAND_SEED_BASE = 23
+SEEDS_FOR_THE_BAND = 60
 
 KG_PER_LB = 2.2046226218487757
 OZ_PER_LB = 16.0
@@ -1387,6 +1410,181 @@ def onboarding_section():
 
     return onboard_cost.section(CONTRACT_DIR)
 
+def _band_seeds():
+    """The seed range the band was calibrated over, base included.
+
+    A function rather than a comprehension at each site, because the two loops below have
+    to walk the same seeds and the first draft of this file had one of them starting at
+    zero.
+    """
+    return range(BAND_SEED_BASE, BAND_SEED_BASE + SEEDS_FOR_THE_BAND)
+
+
+def _percentile(sorted_values, share):
+    """The share times the count, floored, as an index.
+
+    Written out because the convention is a choice and the choice moves the figure. The
+    other reading, the share times the count less one, gives 0.9086 where this gives
+    0.9101, and the README has published the second of those since 2026-12-06 with
+    nothing saying which one produced it.
+    """
+    return sorted_values[int(share * len(sorted_values))]
+
+
+def band_calibration_section(docs):
+    """Re-derive the clean median ratio spread the band on unit_price was chosen from.
+
+    The band is 0.7 to 1.4 and the contract comment says it was measured rather than
+    judged. Until today the measurement existed only in that comment and in the README
+    prose. A figure a document publishes about itself gets derived and never typed, and
+    a write-up that quotes a band figure should not be the first thing to depend on it.
+
+    The method is the one the band was chosen with. Sixty seeds, each one a fourteen day
+    corpus split into two seven day halves, and the per item median ratio of the later
+    half against the earlier one. A ratio per item per seed, so sixty seeds over six
+    items is three hundred and sixty comparisons.
+
+    Both columns are measured because the comparison is the finding. A band on the
+    quantity is unavailable and the numbers are why, so publishing only the column that
+    worked would hide the reason the other one was rejected.
+    """
+    doc = docs["supplier_invoices"]
+    factors = {
+        "lb_read_as_kg": round(1.0 / KG_PER_LB, 4),
+        "kg_read_as_lb": round(KG_PER_LB, 4),
+    }
+
+    band = next(
+        c["baseline_band"] for c in doc["columns"]
+        if isinstance(c, dict) and c.get("baseline_band")
+    )
+    low, high = band
+    banded_column = next(
+        c["name"] for c in doc["columns"]
+        if isinstance(c, dict) and c.get("baseline_band")
+    )
+
+    measured = ("unit_price", "quantity")
+    # One corpus per seed, both columns off it. The first version looped the columns on
+    # the outside and generated sixty fourteen day corpora twice, which made this the
+    # slowest thing in the measurement and the measurement is run by twenty checks.
+    per_column = {c: [] for c in measured}
+    for seed in _band_seeds():
+        rows = generate.supplier_invoices(days=14, seed=seed)
+        days = sorted({r["invoiced_at"][:10] for r in rows})
+        cut = days[len(days) // 2]
+        earlier = [r for r in rows if r["invoiced_at"][:10] < cut]
+        later = [r for r in rows if r["invoiced_at"][:10] >= cut]
+        for column in measured:
+            before = drift.group_medians(earlier, column, ["item_code"])
+            after = drift.group_medians(later, column, ["item_code"])
+            for key in sorted(before):
+                if key not in after or not before[key]["median"]:
+                    continue
+                per_column[column].append(after[key]["median"] / before[key]["median"])
+
+    columns = {}
+    outside = {}
+    for column in measured:
+        ratios = sorted(per_column[column])
+        columns[column] = {
+            "comparisons": len(ratios),
+            "min": round(ratios[0], 4),
+            "p05": round(_percentile(ratios, 0.05), 4),
+            "median": round(ratios[len(ratios) // 2], 4),
+            "p95": round(_percentile(ratios, 0.95), 4),
+            "max": round(ratios[-1], 4),
+        }
+        # Counted from the ratios already in hand. The first draft walked all sixty
+        # seeds a second time to get this, which doubled the slowest section of the
+        # measurement for a number the first pass could have returned.
+        outside[column] = len([r for r in ratios if r < low or r > high])
+
+    excludes = {}
+    for column, stats in columns.items():
+        # Whether the band excludes both unit confusion factors, which is the other
+        # half of the choice. A band that fires on no clean load and also fires on no
+        # unit switch is a band that does nothing.
+        excludes[column] = all(
+            factor < low or factor > high for factor in factors.values()
+        ) and stats["min"] >= low and stats["max"] <= high
+
+    return {
+        "seeds": SEEDS_FOR_THE_BAND,
+        "seed_base": BAND_SEED_BASE,
+        "day_halves": 7,
+        "band": list(band),
+        "banded_column": banded_column,
+        "unit_confusion_factors": factors,
+        # The two percentile labels, in the manifest because they name the convention
+        # the figures were taken under and because the printed header uses them.
+        "percentile_labels": ["p05", "p95"],
+        "per_column": columns,
+        "clean_ratios_outside_the_band": outside,
+        "band_is_available_for": sorted(k for k, v in excludes.items() if v),
+        "band_is_unavailable_for": sorted(k for k, v in excludes.items() if not v),
+    }
+
+
+def report_model_section():
+    """The Power BI rules and their planted defects, and the derived table allowlist.
+
+    The report is the only tool in the chain with no validator worth the name. A visual
+    bound to a field nothing defines renders a blank card in the same font as a real
+    one, so every rule that grades it lives in this repository.
+    """
+    r = report_rules.read_report(REPORT_DIR)
+    marts = report_rules.mart_columns(dbt_rules.read_project(DBT_DIR))
+    warehouse = report_rules.warehouse_tables(
+        snowflake_rules.read_configuration(INFRA_DIR)
+    )
+    allowed = sorted(warehouse)
+    refusals = report_defects.refusals(r, marts)
+    coverage = report_defects.coverage(r, marts)
+    fields = report_rules.report_fields(r["report"])
+    return {
+        "rules": len(report_rules.RULES),
+        "defects_planted": len(report_defects.DEFECTS),
+        "defects_refused": len([row for row in refusals if row["refused"]]),
+        "defects_naming_their_own_defect": len(
+            [row for row in refusals if row["named_the_defect"]]
+        ),
+        "rules_without_a_defect_per_collection": [
+            row["rule"] for row in coverage if not row["covered"]
+        ],
+        "findings_on_the_real_report": len(report_rules.findings(r, marts, allowed)),
+        "tables": len(r["tables"]),
+        "measures": len(r["measures"]),
+        "relationships": len(r["relationships"]),
+        "pages": len(r["report"]["pages"]),
+        "visuals": len({(p, v) for p, v, _ in fields}),
+        "field_bindings": len(fields),
+        "warehouse_tables_allowed": allowed,
+        "figures_mapped_from_the_python_half": len(report_rules.MEASURE_FOR_FIGURE),
+    }
+
+
+def connector_cost_section():
+    """Billable executions a month per connector, and the item count that decides them.
+
+    Executions re-derive from the workflow definitions. The rates do not and no run here
+    has measured one, so the price per execution is declared with its meter and a flag
+    saying nobody verified it. The flag is in the manifest beside the figures.
+    """
+    section = connector_cost.section(WORKFLOW_DIR)
+    return section
+
+
+def teardown_section():
+    """What a destroy removes and the three groups it does not.
+
+    Read rather than run, because there is no subscription here and because the useful
+    half of a teardown is the part that stays behind.
+    """
+    cfg = snowflake_rules.read_configuration(INFRA_DIR)
+    return teardown.section(cfg, control.SCHEMA, INFRA_DIR / "snowflake")
+
+
 def build():
     docs, contracts = contract_section()
     manifest = {
@@ -1399,6 +1597,7 @@ def build():
             "batch_checks",
             "unit_drift",
             "drift_quarantine",
+            "band_calibration",
             "onboarding",
             "usda_catalogue",
             "control_table",
@@ -1410,6 +1609,9 @@ def build():
             "snowflake_configuration",
             "cost_variance",
             "dbt_project",
+            "report_model",
+            "connector_cost",
+            "teardown",
             "document_dates",
         ],
         "contracts": contracts,
@@ -1419,6 +1621,7 @@ def build():
         "batch_checks": batch_section(docs),
         "unit_drift": unit_drift_section(docs),
         "drift_quarantine": drift_quarantine_section(docs),
+        "band_calibration": band_calibration_section(docs),
         "onboarding": onboarding_section(),
         "usda_catalogue": catalogue_section(),
         "control_table": control_section(docs),
@@ -1430,6 +1633,9 @@ def build():
         "snowflake_configuration": snowflake_configuration_section(),
         "cost_variance": cost_variance_section(),
         "dbt_project": dbt_project_section(),
+        "report_model": report_model_section(),
+        "connector_cost": connector_cost_section(),
+        "teardown": teardown_section(),
         "document_dates": document_date_section(),
     }
     return manifest
@@ -1790,6 +1996,108 @@ def report_lines(m):
         lines.append("  {:<22} {:>4} {:>5} {:>8} {:>15}".format(
             row["source_id"], row["yaml_lines"], row["columns_declared"],
             row["modules_changed"], row["findings_against_the_earlier_unit_table"]))
+
+    bc = m["band_calibration"]
+    lines.append(
+        "band calibration {} seeds, {} day halves, band {} to {} on {}".format(
+            bc["seeds"], bc["day_halves"], bc["band"][0], bc["band"][1],
+            bc["banded_column"],
+        )
+    )
+    lines.append("  column           comparisons      min      p05   median      p95      max  outside")
+    for name in sorted(bc["per_column"]):
+        col = bc["per_column"][name]
+        lines.append("  {:<14} {:>12} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}".format(
+            name, col["comparisons"], col["min"], col["p05"], col["median"],
+            col["p95"], col["max"], bc["clean_ratios_outside_the_band"][name]))
+    lines.append(
+        "  unit confusion factors {} and {}, band available for {}, unavailable for"
+        " {}".format(
+            bc["unit_confusion_factors"]["lb_read_as_kg"],
+            bc["unit_confusion_factors"]["kg_read_as_lb"],
+            ", ".join(bc["band_is_available_for"]) or "nothing",
+            ", ".join(bc["band_is_unavailable_for"]) or "nothing",
+        )
+    )
+
+    rm = m["report_model"]
+    lines.append(
+        "report model {} tables {} measures {} relationships, {} pages {} visuals {}"
+        " field bindings".format(
+            rm["tables"], rm["measures"], rm["relationships"], rm["pages"],
+            rm["visuals"], rm["field_bindings"],
+        )
+    )
+    lines.append(
+        "report rules {} with {} defects planted, {} refused, {} naming the reason,"
+        " {} findings on the real report".format(
+            rm["rules"], rm["defects_planted"], rm["defects_refused"],
+            rm["defects_naming_their_own_defect"], rm["findings_on_the_real_report"],
+        )
+    )
+    lines.append(
+        "  warehouse tables the model may import {}, figures mapped from the python"
+        " half {}".format(
+            len(rm["warehouse_tables_allowed"]),
+            rm["figures_mapped_from_the_python_half"],
+        )
+    )
+
+    cc = m["connector_cost"]
+    lines.append(
+        "connector cost {} workflows of which {} bill per item, rates verified"
+        " {}".format(
+            cc["workflows"], cc["workflows_with_a_loop"],
+            str(cc["rates_verified"]).lower(),
+        )
+    )
+    lines.append(
+        "  workflow                   trigger                   idle  runs/mo"
+        "   fixed  per item   at 1   at 10   at 50"
+    )
+    for row in cc["per_workflow"]:
+        totals = row["executions_per_month_total_at"]
+        def total(key):
+            return "none" if totals[key] is None else totals[key]
+        lines.append(
+            "  {:<26} {:<24} {:>6} {:>8} {:>7} {:>9} {:>6} {:>7} {:>7}".format(
+                row["workflow"], row["trigger_type"],
+                str(row["bills_when_idle"]).lower(),
+                "none" if row["runs_per_month"] is None else row["runs_per_month"],
+                sum(row["fixed_per_run"].values()),
+                sum(row["per_item_per_run"].values()),
+                total("1"), total("10"), total("50"),
+            )
+        )
+    for pair in cc["crossovers"]:
+        lines.append(
+            "  {} against {}, cheaper at one item {}, equal at {}, order reverses"
+            " at {}".format(
+                pair["left"], pair["right"], pair["cheaper_at_one_item"],
+                ", ".join(str(n) for n in pair["items_where_they_are_equal"]) or "nothing",
+                pair["items_where_the_order_reverses"]
+                if pair["items_where_the_order_reverses"] is not None else "nothing",
+            )
+        )
+
+    td = m["teardown"]
+    lines.append(
+        "teardown {} resources of which {} hold data, {} protected by a lifecycle"
+        " block, {} rest on somebody's consent".format(
+            td["resources"], td["data_bearing"], td["protected_by_a_lifecycle_block"],
+            td["consent_behind_them"],
+        )
+    )
+    lines.append(
+        "  created by sql only {}, local control model only {}, deliberately local"
+        " {}".format(
+            ", ".join(td["created_by_sql_only"]) or "nothing",
+            ", ".join(td["local_control_only"]) or "nothing",
+            ", ".join(td["declared_local_only"]) or "nothing",
+        )
+    )
+    for item in td["detail"]:
+        lines.append("  {:<11} {}".format(item["severity"], item["detail"]))
     return lines
 
 

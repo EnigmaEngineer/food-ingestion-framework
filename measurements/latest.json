@@ -116,6 +116,52 @@
   "workflow_actions": 25,
   "workflow_definitions": 3
  },
+ "band_calibration": {
+  "band": [
+   0.7,
+   1.4
+  ],
+  "band_is_available_for": [
+   "unit_price"
+  ],
+  "band_is_unavailable_for": [
+   "quantity"
+  ],
+  "banded_column": "unit_price",
+  "clean_ratios_outside_the_band": {
+   "quantity": 163,
+   "unit_price": 0
+  },
+  "day_halves": 7,
+  "per_column": {
+   "quantity": {
+    "comparisons": 360,
+    "max": 5.0299,
+    "median": 1.0033,
+    "min": 0.1957,
+    "p05": 0.4933,
+    "p95": 2.1693
+   },
+   "unit_price": {
+    "comparisons": 360,
+    "max": 1.1855,
+    "median": 1.0004,
+    "min": 0.8606,
+    "p05": 0.9101,
+    "p95": 1.1049
+   }
+  },
+  "percentile_labels": [
+   "p05",
+   "p95"
+  ],
+  "seed_base": 23,
+  "seeds": 60,
+  "unit_confusion_factors": {
+   "kg_read_as_lb": 2.2046,
+   "lb_read_as_kg": 0.4536
+  }
+ },
  "batch_checks": {
   "clean_batch": {
    "by_kind": {},
@@ -364,6 +410,161 @@
     "transport": "sftp"
    }
   ]
+ },
+ "connector_cost": {
+  "crossovers": [
+   {
+    "cheaper_at_one_item": null,
+    "items_where_the_order_reverses": null,
+    "items_where_they_are_equal": [],
+    "left": "mailbox_supplier_invoices",
+    "left_iterates": [],
+    "right": "oauth_vendor_orders",
+    "right_iterates": [
+     "walk_the_cursor"
+    ]
+   },
+   {
+    "cheaper_at_one_item": null,
+    "items_where_the_order_reverses": null,
+    "items_where_they_are_equal": [],
+    "left": "mailbox_supplier_invoices",
+    "left_iterates": [],
+    "right": "sftp_pos_sales",
+    "right_iterates": [
+     "for_each_file"
+    ]
+   },
+   {
+    "cheaper_at_one_item": "sftp_pos_sales",
+    "items_where_the_order_reverses": 3,
+    "items_where_they_are_equal": [
+     2
+    ],
+    "left": "oauth_vendor_orders",
+    "left_iterates": [
+     "walk_the_cursor"
+    ],
+    "right": "sftp_pos_sales",
+    "right_iterates": [
+     "for_each_file"
+    ]
+   }
+  ],
+  "item_counts": [
+   1,
+   10,
+   50
+  ],
+  "per_workflow": [
+   {
+    "bills_when_idle": false,
+    "executions_per_month_at": {
+     "1": null,
+     "10": null,
+     "50": null
+    },
+    "executions_per_month_total_at": {
+     "1": null,
+     "10": null,
+     "50": null
+    },
+    "fixed_per_run": {
+     "built_in_action": 5,
+     "standard_connector": 0
+    },
+    "has_a_loop": true,
+    "per_item_per_run": {
+     "built_in_action": 1,
+     "standard_connector": 0
+    },
+    "runs_per_month": null,
+    "trigger_type": "ApiConnectionNotification",
+    "workflow": "mailbox_supplier_invoices"
+   },
+   {
+    "bills_when_idle": true,
+    "executions_per_month_at": {
+     "1": {
+      "built_in_action": 1460,
+      "standard_connector": 0,
+      "trigger": 122
+     },
+     "10": {
+      "built_in_action": 6935,
+      "standard_connector": 0,
+      "trigger": 122
+     },
+     "50": {
+      "built_in_action": 31268,
+      "standard_connector": 0,
+      "trigger": 122
+     }
+    },
+    "executions_per_month_total_at": {
+     "1": 1582,
+     "10": 7057,
+     "50": 31390
+    },
+    "fixed_per_run": {
+     "built_in_action": 7,
+     "standard_connector": 0
+    },
+    "has_a_loop": true,
+    "per_item_per_run": {
+     "built_in_action": 5,
+     "standard_connector": 0
+    },
+    "runs_per_month": 121.67,
+    "trigger_type": "Recurrence",
+    "workflow": "oauth_vendor_orders"
+   },
+   {
+    "bills_when_idle": true,
+    "executions_per_month_at": {
+     "1": {
+      "built_in_action": 548,
+      "standard_connector": 730,
+      "trigger": 182
+     },
+     "10": {
+      "built_in_action": 2190,
+      "standard_connector": 5658,
+      "trigger": 182
+     },
+     "50": {
+      "built_in_action": 9490,
+      "standard_connector": 27558,
+      "trigger": 182
+     }
+    },
+    "executions_per_month_total_at": {
+     "1": 1460,
+     "10": 8030,
+     "50": 37230
+    },
+    "fixed_per_run": {
+     "built_in_action": 2,
+     "standard_connector": 1
+    },
+    "has_a_loop": true,
+    "per_item_per_run": {
+     "built_in_action": 1,
+     "standard_connector": 3
+    },
+    "runs_per_month": 182.5,
+    "trigger_type": "Recurrence",
+    "workflow": "sftp_pos_sales"
+   }
+  ],
+  "rate_keys": [
+   "built_in_action",
+   "standard_connector",
+   "trigger"
+  ],
+  "rates_verified": false,
+  "workflows": 3,
+  "workflows_with_a_loop": 3
  },
  "contract_rules": {
   "per_rule": [
@@ -1140,6 +1341,7 @@
   "batch_checks",
   "unit_drift",
   "drift_quarantine",
+  "band_calibration",
   "onboarding",
   "usda_catalogue",
   "control_table",
@@ -1151,9 +1353,12 @@
   "snowflake_configuration",
   "cost_variance",
   "dbt_project",
+  "report_model",
+  "connector_cost",
+  "teardown",
   "document_dates"
  ],
- "measured_on": "2026-12-06",
+ "measured_on": "2026-12-07",
  "onboarding": {
   "configuration_only": 2,
   "needed_a_module_change": 1,
@@ -1442,6 +1647,28 @@
    }
   ]
  },
+ "report_model": {
+  "defects_naming_their_own_defect": 13,
+  "defects_planted": 13,
+  "defects_refused": 13,
+  "field_bindings": 21,
+  "figures_mapped_from_the_python_half": 6,
+  "findings_on_the_real_report": 0,
+  "measures": 14,
+  "pages": 3,
+  "relationships": 2,
+  "rules": 9,
+  "rules_without_a_defect_per_collection": [],
+  "tables": 4,
+  "visuals": 10,
+  "warehouse_tables_allowed": [
+   "inventory_counts",
+   "load_audit",
+   "market_average_prices",
+   "pos_sales",
+   "supplier_invoices"
+  ]
+ },
  "snowflake_configuration": {
   "audit_columns": 13,
   "defects": 17,
@@ -1615,7 +1842,7 @@
     "arm": "stage.overwritten_in_place",
     "audit_files_loaded": 1,
     "audit_files_skipped": 0,
-    "audit_verdict": "pass",
+    "audit_verdict": "partial",
     "control_basis": "declared",
     "declared_rows": 6,
     "duplicate_keys": 0,
@@ -1659,7 +1886,7 @@
     "arm": "stage.on_error_continue",
     "audit_files_loaded": 1,
     "audit_files_skipped": 0,
-    "audit_verdict": "break",
+    "audit_verdict": "hold",
     "control_basis": "declared",
     "declared_rows": 6,
     "duplicate_keys": 0,
@@ -1681,7 +1908,7 @@
     "arm": "stage.on_error_abort",
     "audit_files_loaded": 0,
     "audit_files_skipped": 0,
-    "audit_verdict": "break",
+    "audit_verdict": "hold",
     "control_basis": "none",
     "declared_rows": null,
     "duplicate_keys": 0,
@@ -1703,7 +1930,7 @@
     "arm": "stage.on_error_skip_file",
     "audit_files_loaded": 1,
     "audit_files_skipped": 0,
-    "audit_verdict": "break",
+    "audit_verdict": "hold",
     "control_basis": "declared",
     "declared_rows": 6,
     "duplicate_keys": 0,
@@ -1725,7 +1952,7 @@
     "arm": "stage.no_trailer",
     "audit_files_loaded": 1,
     "audit_files_skipped": 0,
-    "audit_verdict": "break",
+    "audit_verdict": "hold",
     "control_basis": "none",
     "declared_rows": null,
     "duplicate_keys": 0,
@@ -1747,7 +1974,7 @@
     "arm": "stage.empty_prefix",
     "audit_files_loaded": 0,
     "audit_files_skipped": 0,
-    "audit_verdict": "break",
+    "audit_verdict": "hold",
     "control_basis": "none",
     "declared_rows": null,
     "duplicate_keys": 0,
@@ -1852,6 +2079,54 @@
    "rows_in_target": 12
   },
   "source_rows_in_one_day": 6
+ },
+ "teardown": {
+  "consent_behind_them": 2,
+  "created_by_sql_only": [],
+  "data_bearing": 15,
+  "declared_local_only": [
+   "SOURCES",
+   "WATERMARKS"
+  ],
+  "detail": [
+   {
+    "detail": "snowflake_table.load_audit holds one row per load, with the control totals and the verdict and carries no prevent_destroy",
+    "severity": "evidence"
+   },
+   {
+    "detail": "15 of 43 resources hold data and none carries prevent_destroy",
+    "severity": "data"
+   },
+   {
+    "detail": "BASELINES exists in the sqlite control model and in no warehouse configuration",
+    "severity": "local_only"
+   },
+   {
+    "detail": "QUARANTINE exists in the sqlite control model and in no warehouse configuration",
+    "severity": "local_only"
+   },
+   {
+    "detail": "azurerm_data_factory_integration_runtime_self_hosted.onprem works because somebody authorised it and nothing here records that",
+    "severity": "consent"
+   },
+   {
+    "detail": "azurerm_logic_app_standard.source works because somebody authorised it and nothing here records that",
+    "severity": "consent"
+   }
+  ],
+  "findings": 6,
+  "findings_by_severity": {
+   "consent": 2,
+   "data": 1,
+   "evidence": 1,
+   "local_only": 2
+  },
+  "local_control_only": [
+   "BASELINES",
+   "QUARANTINE"
+  ],
+  "protected_by_a_lifecycle_block": 0,
+  "resources": 43
  },
  "unit_drift": {
   "arms": [

@@ -259,6 +259,88 @@ def expected(m):
             row["source_id"], row["yaml_lines"], row["columns_declared"],
             row["modules_changed"],
             row["findings_against_the_earlier_unit_table"]))
+
+    bc = m["band_calibration"]
+    out.append(
+        "band calibration %d seeds, %d day halves, band %s to %s on %s" % (
+            bc["seeds"], bc["day_halves"], bc["band"][0], bc["band"][1],
+            bc["banded_column"]))
+    out.append("  column           comparisons      min      p05   median      p95      max  outside")
+    for name in sorted(bc["per_column"]):
+        col = bc["per_column"][name]
+        out.append("  %-14s %12d %8s %8s %8s %8s %8s %8d" % (
+            name, col["comparisons"], col["min"], col["p05"], col["median"],
+            col["p95"], col["max"], bc["clean_ratios_outside_the_band"][name]))
+    out.append(
+        "  unit confusion factors %s and %s, band available for %s, unavailable for"
+        " %s" % (
+            bc["unit_confusion_factors"]["lb_read_as_kg"],
+            bc["unit_confusion_factors"]["kg_read_as_lb"],
+            ", ".join(bc["band_is_available_for"]) or "nothing",
+            ", ".join(bc["band_is_unavailable_for"]) or "nothing"))
+
+    rm = m["report_model"]
+    out.append(
+        "report model %d tables %d measures %d relationships, %d pages %d visuals %d"
+        " field bindings" % (
+            rm["tables"], rm["measures"], rm["relationships"], rm["pages"],
+            rm["visuals"], rm["field_bindings"]))
+    out.append(
+        "report rules %d with %d defects planted, %d refused, %d naming the reason,"
+        " %d findings on the real report" % (
+            rm["rules"], rm["defects_planted"], rm["defects_refused"],
+            rm["defects_naming_their_own_defect"],
+            rm["findings_on_the_real_report"]))
+    out.append(
+        "  warehouse tables the model may import %d, figures mapped from the python"
+        " half %d" % (
+            len(rm["warehouse_tables_allowed"]),
+            rm["figures_mapped_from_the_python_half"]))
+
+    cc = m["connector_cost"]
+    out.append(
+        "connector cost %d workflows of which %d bill per item, rates verified %s" % (
+            cc["workflows"], cc["workflows_with_a_loop"],
+            str(cc["rates_verified"]).lower()))
+    out.append(
+        "  workflow                   trigger                   idle  runs/mo"
+        "   fixed  per item   at 1   at 10   at 50")
+    for row in cc["per_workflow"]:
+        totals = row["executions_per_month_total_at"]
+        out.append(
+            "  %-26s %-24s %6s %8s %7d %9d %6s %7s %7s" % (
+                row["workflow"], row["trigger_type"],
+                str(row["bills_when_idle"]).lower(),
+                "none" if row["runs_per_month"] is None else row["runs_per_month"],
+                sum(row["fixed_per_run"].values()),
+                sum(row["per_item_per_run"].values()),
+                "none" if totals["1"] is None else totals["1"],
+                "none" if totals["10"] is None else totals["10"],
+                "none" if totals["50"] is None else totals["50"]))
+    for pair in cc["crossovers"]:
+        out.append(
+            "  %s against %s, cheaper at one item %s, equal at %s, order reverses"
+            " at %s" % (
+                pair["left"], pair["right"], pair["cheaper_at_one_item"],
+                ", ".join(str(n) for n in pair["items_where_they_are_equal"])
+                or "nothing",
+                pair["items_where_the_order_reverses"]
+                if pair["items_where_the_order_reverses"] is not None else "nothing"))
+
+    td = m["teardown"]
+    out.append(
+        "teardown %d resources of which %d hold data, %d protected by a lifecycle"
+        " block, %d rest on somebody's consent" % (
+            td["resources"], td["data_bearing"],
+            td["protected_by_a_lifecycle_block"], td["consent_behind_them"]))
+    out.append(
+        "  created by sql only %s, local control model only %s, deliberately local"
+        " %s" % (
+            ", ".join(td["created_by_sql_only"]) or "nothing",
+            ", ".join(td["local_control_only"]) or "nothing",
+            ", ".join(td["declared_local_only"]) or "nothing"))
+    for item in td["detail"]:
+        out.append("  %-11s %s" % (item["severity"], item["detail"]))
     return out
 
 
