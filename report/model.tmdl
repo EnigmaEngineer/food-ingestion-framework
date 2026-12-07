@@ -1,0 +1,258 @@
+/// Semantic model for the food cost report. TMDL rather than a .pbix, because a .pbix
+/// is a zip nobody can review and this is the file a pull request can argue with.
+///
+/// No Power BI account is reachable from this build, the same way no Snowflake account
+/// is. So this is graded the way the Terraform and the dbt project are graded: as text,
+/// against the thing it claims to follow. ingest/report_rules.py reads this file and
+/// the marts under dbt/models/marts and reconciles the two.
+///
+/// Every table here is a mart. Import mode is declared and not DirectQuery, because a
+/// DirectQuery model would push these measures into Snowflake as SQL and the measure
+/// text below would stop being the thing that runs.
+model FoodCost
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+
+/// The variance mart, one row per item. The grain is the whole reason the measures
+/// below look the way they do. A per row share cannot be averaged into a portfolio
+/// share, because each row carries a different amount of money.
+table fct_food_cost_variance
+	column item_code
+		dataType: string
+		sourceColumn: item_code
+		summarizeBy: none
+
+	column theoretical_quantity
+		dataType: double
+		sourceColumn: theoretical_quantity
+
+	column actual_usage
+		dataType: double
+		sourceColumn: actual_usage
+
+	column purchased_quantity
+		dataType: double
+		sourceColumn: purchased_quantity
+
+	column purchase_cost
+		dataType: double
+		sourceColumn: purchase_cost
+
+	column standard_unit_cost
+		dataType: double
+		sourceColumn: standard_unit_cost
+
+	column actual_unit_price
+		dataType: double
+		sourceColumn: actual_unit_price
+
+	column reference_unit_price
+		dataType: double
+		sourceColumn: reference_unit_price
+
+	column theoretical_cost
+		dataType: double
+		sourceColumn: theoretical_cost
+
+	column actual_cost
+		dataType: double
+		sourceColumn: actual_cost
+
+	column usage_variance
+		dataType: double
+		sourceColumn: usage_variance
+
+	column price_variance
+		dataType: double
+		sourceColumn: price_variance
+
+	column total_variance
+		dataType: double
+		sourceColumn: total_variance
+
+	/// A per row ratio, kept so a reader can see one item, and never aggregated. The
+	/// measure that answers the same question across items is 'Price Gap Share'.
+	column price_gap_share
+		dataType: double
+		sourceColumn: price_gap_share
+		summarizeBy: none
+
+	measure 'Theoretical Cost' = SUM(fct_food_cost_variance[theoretical_cost])
+		formatString: \$#,0.00
+
+	measure 'Actual Cost' = SUM(fct_food_cost_variance[actual_cost])
+		formatString: \$#,0.00
+
+	/// The three halves, all three published. Two of them do not add up to the total
+	/// here and that is the point rather than a defect. The standard cost is what the
+	/// item contract declares and the reference is what BLS published last month, so
+	/// what is left over is purchasing's number and not the kitchen's. A report
+	/// publishing two of three hides it.
+	measure 'Usage Variance' = SUM(fct_food_cost_variance[usage_variance])
+		formatString: \$#,0.00
+
+	measure 'Price Variance' = SUM(fct_food_cost_variance[price_variance])
+		formatString: \$#,0.00
+
+	measure 'Total Variance' = SUM(fct_food_cost_variance[total_variance])
+		formatString: \$#,0.00
+
+	/// The residual. Named in the report rather than left for a reader to subtract two
+	/// cards, because a number nobody can see is a number nobody owns.
+	measure 'Unexplained Variance' =
+			[Total Variance] - [Usage Variance] - [Price Variance]
+		formatString: \$#,0.00
+
+	/// Two sums divided, and not the average of price_gap_share. Averaging the per row
+	/// share weights a sixty cent bag of flour the same as a four hundred dollar beef
+	/// line, and the answer it gives is not a share of anything. DIVIDE rather than the
+	/// operator because an empty filter makes the denominator zero.
+	measure 'Price Gap Share' =
+			DIVIDE(
+				SUM(fct_food_cost_variance[price_variance]),
+				SUM(fct_food_cost_variance[purchase_cost])
+			)
+		formatString: 0.0%
+
+	measure 'Usage Overrun Share' =
+			DIVIDE(
+				SUM(fct_food_cost_variance[actual_usage])
+					- SUM(fct_food_cost_variance[theoretical_quantity]),
+				SUM(fct_food_cost_variance[theoretical_quantity])
+			)
+		formatString: 0.0%
+
+/// The waste mart. below_theoretical is a boolean and it is here because a negative
+/// excess is a counting error rather than money saved, and a card showing a net excess
+/// across items lets the two cancel.
+table fct_waste
+	column item_code
+		dataType: string
+		sourceColumn: item_code
+		summarizeBy: none
+
+	column excess_quantity
+		dataType: double
+		sourceColumn: excess_quantity
+
+	column excess_cost
+		dataType: double
+		sourceColumn: excess_cost
+
+	column below_theoretical
+		dataType: boolean
+		sourceColumn: below_theoretical
+		summarizeBy: none
+
+	measure 'Excess Cost' = SUM(fct_waste[excess_cost])
+		formatString: \$#,0.00
+
+	/// Only the items that actually ran over. The net figure is also published, and the
+	/// gap between the two is how much of the overrun is being cancelled by counts that
+	/// came in under theoretical.
+	measure 'Excess Cost Over Theoretical' =
+			CALCULATE(
+				SUM(fct_waste[excess_cost]),
+				fct_waste[below_theoretical] = FALSE
+			)
+		formatString: \$#,0.00
+
+	measure 'Items Over Theoretical' =
+			CALCULATE(
+				DISTINCTCOUNT(fct_waste[item_code]),
+				fct_waste[below_theoretical] = FALSE
+			)
+		formatString: #,0
+
+/// The reference price per item, one row per item after the recency filter in the mart.
+table fct_latest_market_price
+	column item_code
+		dataType: string
+		sourceColumn: item_code
+		summarizeBy: none
+
+	column price_year
+		dataType: int64
+		sourceColumn: price_year
+		summarizeBy: none
+
+	column price_month
+		dataType: int64
+		sourceColumn: price_month
+		summarizeBy: none
+
+	column reference_unit_price
+		dataType: double
+		sourceColumn: reference_unit_price
+
+	/// Whether the published price was converted onto the invoice unit. False here does
+	/// not mean no conversion was needed. It means none was declared, and the egg line
+	/// is the case that makes the difference about ninety two percent.
+	column reference_basis_converted
+		dataType: boolean
+		sourceColumn: reference_basis_converted
+		summarizeBy: none
+
+	measure 'Items On An Unconverted Basis' =
+			CALCULATE(
+				DISTINCTCOUNT(fct_latest_market_price[item_code]),
+				fct_latest_market_price[reference_basis_converted] = FALSE
+			)
+		formatString: #,0
+
+/// One row per audited load, from the control table rather than from a mart. The
+/// report needs it because every figure above is only as good as the loads behind it,
+/// and a dashboard that shows food cost without showing whether today's loads landed
+/// is the dashboard that gets believed on a day nothing arrived.
+table load_audit
+	column load_id
+		dataType: int64
+		sourceColumn: load_id
+		summarizeBy: none
+
+	column source_id
+		dataType: string
+		sourceColumn: source_id
+		summarizeBy: none
+
+	column rows_loaded
+		dataType: int64
+		sourceColumn: rows_loaded
+
+	column rows_quarantined
+		dataType: int64
+		sourceColumn: rows_quarantined
+
+	column verdict
+		dataType: string
+		sourceColumn: verdict
+		summarizeBy: none
+
+	measure 'Rows Quarantined' = SUM(load_audit[rows_quarantined])
+		formatString: #,0
+
+	/// Everything that is not a clean landing and not a correct empty one. A hold landed
+	/// nothing. A partial landed most of the batch and set some rows aside. Counting only
+	/// break would report zero on a day every load was held, because break stopped being
+	/// the verdict a routed load writes.
+	///
+	/// Written as an exclusion rather than as a list of the three. A list is an allowlist
+	/// and a verdict added next month would be left out of it silently, which is the same
+	/// reason an unrecognised finding kind holds a batch rather than landing it. no_op is
+	/// the only other clean outcome and it means the load correctly read nothing.
+	measure 'Loads Not Fully Landed' =
+			CALCULATE(
+				COUNTROWS(load_audit),
+				load_audit[verdict] <> "pass" && load_audit[verdict] <> "no_op"
+			)
+		formatString: #,0
+
+relationship waste_to_variance
+	fromColumn: fct_waste.item_code
+	toColumn: fct_food_cost_variance.item_code
+	toCardinality: one
+
+relationship price_to_variance
+	fromColumn: fct_latest_market_price.item_code
+	toColumn: fct_food_cost_variance.item_code
+	toCardinality: one

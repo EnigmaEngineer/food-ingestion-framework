@@ -1,0 +1,107 @@
+{
+  "comment": [
+    "Pages and visuals, with every field named the way Power BI names it. The file a",
+    "real .pbip carries is larger than this and holds a lot the service decides. What",
+    "is here is the part a review cares about and the part a rule can read: which",
+    "fields each visual puts on screen.",
+    "A field that is not in model.tmdl renders as a blank card rather than an error,",
+    "which is why this is reconciled against the model rather than trusted."
+  ],
+  "version": "1.0",
+  "pages": [
+    {
+      "name": "Food cost",
+      "visuals": [
+        {
+          "name": "theoretical-vs-actual",
+          "type": "clusteredColumnChart",
+          "fields": [
+            "fct_food_cost_variance.Theoretical Cost",
+            "fct_food_cost_variance.Actual Cost",
+            "fct_food_cost_variance.item_code"
+          ]
+        },
+        {
+          "name": "variance-split",
+          "type": "waterfallChart",
+          "comment": "All three halves plus the residual, so the bars close.",
+          "fields": [
+            "fct_food_cost_variance.Usage Variance",
+            "fct_food_cost_variance.Price Variance",
+            "fct_food_cost_variance.Unexplained Variance",
+            "fct_food_cost_variance.Total Variance"
+          ]
+        },
+        {
+          "name": "price-gap",
+          "type": "card",
+          "fields": ["fct_food_cost_variance.Price Gap Share"]
+        },
+        {
+          "name": "usage-overrun",
+          "type": "card",
+          "fields": ["fct_food_cost_variance.Usage Overrun Share"]
+        }
+      ]
+    },
+    {
+      "name": "Waste",
+      "visuals": [
+        {
+          "name": "excess-by-item",
+          "type": "barChart",
+          "fields": [
+            "fct_waste.Excess Cost Over Theoretical",
+            "fct_waste.item_code"
+          ]
+        },
+        {
+          "name": "net-against-gross",
+          "type": "multiRowCard",
+          "comment": "Both figures, because the gap between them is the counting error.",
+          "fields": [
+            "fct_waste.Excess Cost",
+            "fct_waste.Excess Cost Over Theoretical",
+            "fct_waste.Items Over Theoretical"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Loads",
+      "comment": [
+        "The page that makes the other two readable. Every figure on them is only as",
+        "good as the loads behind it, and a report showing food cost on a day nothing",
+        "arrived looks exactly like a report showing food cost on a good day."
+      ],
+      "visuals": [
+        {
+          "name": "loads-not-landed",
+          "type": "card",
+          "fields": ["load_audit.Loads Not Fully Landed"]
+        },
+        {
+          "name": "rows-quarantined",
+          "type": "card",
+          "fields": ["load_audit.Rows Quarantined"]
+        },
+        {
+          "name": "audit-table",
+          "type": "table",
+          "fields": [
+            "load_audit.source_id",
+            "load_audit.verdict",
+            "load_audit.rows_loaded",
+            "load_audit.rows_quarantined"
+          ]
+        },
+        {
+          "name": "unconverted-basis",
+          "type": "card",
+          "comment": "An unconverted reference price is a wrong variance, not a missing one.",
+          "fields": ["fct_latest_market_price.Items On An Unconverted Basis"]
+        }
+      ]
+    }
+  ]
+}

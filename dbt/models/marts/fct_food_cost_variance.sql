@@ -29,6 +29,11 @@ select
     u.opening_inventory,
     u.closing_inventory,
     u.actual_usage,
+    -- The money actually spent on purchases, as opposed to actual_cost below, which is
+    -- usage at the actual price. The two are different questions and the price variance
+    -- is a share of this one. It sat in the CTE and never reached the select list until
+    -- the report asked for a denominator.
+    u.purchase_cost,
     u.invoice_lines,
     u.single_count as single_inventory_count,
     c.standard_unit_cost,
