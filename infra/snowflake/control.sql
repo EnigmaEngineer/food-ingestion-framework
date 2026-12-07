@@ -7,6 +7,12 @@
 --
 -- SOURCES and WATERMARKS are not here. They are written by scripts/onboard.py from the
 -- YAML contracts and the sqlite shape in ingest/control.py is the authority for those.
+--
+-- The line below is read by ingest/teardown.py, which compares the sqlite control model
+-- against the warehouse and reports every table that exists only locally. Declaring the
+-- deliberate ones here means the rest are findings rather than noise, and a table added
+-- to ingest/control.py with no entry here shows up as the gap it is.
+-- local-only: SOURCES, WATERMARKS
 
 CREATE TABLE IF NOT EXISTS FOODINGEST_INGEST.CONTROL.LOAD_AUDIT (
     LOAD_ID          NUMBER(18,0) NOT NULL AUTOINCREMENT,
